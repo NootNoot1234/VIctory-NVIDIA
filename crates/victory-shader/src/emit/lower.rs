@@ -11273,6 +11273,20 @@ impl<'a> Lower<'a> {
                     .op(c, "unaryBits.i32", Attr::ReadNone, self.s.t.i32, 31, &[x]);
                 self.s.m.bin(c, Bin::Add, n, b)
             }
+            // Packed 16-bit conversions: two 32-bit integers packed into one
+            // dword, low 16 bits from src0, high 16 bits from src1. The two
+            // (signed/unsigned) forms keep the same low 16 bits, so the packed
+            // result is one operation. (Unhandled before, they left their
+            // result `Missing` — a channel read as 0, a source of wrong
+            // colours / purple glow.)
+            "v_cvt_pk_i16_i32" | "v_cvt_pk_u16_u32" => {
+                let (a, b) = (s(self, 0)?, s(self, 1)?);
+                let k16 = self.s.m.i32(16);
+                let ff = self.s.m.i32(0xFFFF);
+                let lo = self.s.m.bin(c, Bin::And, a, ff);
+                let hi = self.s.m.bin(c, Bin::Shl, self.s.m.bin(c, Bin::And, b, ff), k16);
+                int(self, self.s.m.bin(c, Bin::Or, lo, hi))
+            }
             _ => return Err(name),
         })
     }
