@@ -183,7 +183,7 @@ if ($FrameGen -or ($FrameGenReady -and -not $NoFrameGenReady)) {
     $settings.VICTORY_FSR_FRAMEGEN = '1'; $settings.VICTORY_FIDELITYFX_DIR = $fx
     if (-not (Test-Path (Join-Path $fx 'amd_fidelityfx_framegeneration_dx12.dll'))) {
         Write-Host "No AMD FSR 3 files in ${fx}: Get-AMD-FSR.cmd in the repository's folder fetches them from AMD (about"
-        Write-Host '30 MB, once). Needed for frame generation; the FSR 3.1 upscaler is the title's own FidelityFX.'
+        Write-Host '30 MB, once). Needed for frame generation; the FSR 3.1 upscaler is the title''s own FidelityFX.'
     }
     if (-not $settings.VICTORY_FRAMEGEN_X) { $settings.VICTORY_FRAMEGEN_X = if ($FrameGen) { [string]$timesWanted } else { '0' } }
     # Frame generation takes 1.5 to 2 GB of the card's memory, which the layer otherwise fills with textures up
