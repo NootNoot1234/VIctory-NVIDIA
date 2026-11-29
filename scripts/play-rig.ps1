@@ -390,11 +390,12 @@ function Test-Rig($rig, [string]$victoryExe) {
     }
 
     # The card. This build has no DLSS: the upscaler is the title's own FSR 3.1 on any card, and frame
-    # generation is AMD FSR 3, which needs hardware-accelerated GPU scheduling and AMD's FidelityFX files.
-    if ($rig.Hags) {
-        Write-Line 'OK' ("$($rig.Gpu.Name): the title's FSR 3.1 upscaler; GPU scheduling is on, as FSR 3 frame generation needs")
-    } else {
-        Write-Line 'FIX' 'GPU scheduling is off: FSR 3 frame generation needs it (Settings > Display > Graphics settings > Hardware-accelerated GPU scheduling, then restart)'
+    # generation is AMD FSR 3, which needs only AMD's FidelityFX files (its own frame-interpolation swap
+    # chain). Hardware-accelerated GPU scheduling (HAGS) is a Windows feature DLSS Frame Generation needed;
+    # AMD FSR 3 does not use it, so it is reported here and left alone: FSR 3 frame generation runs with it off.
+    Write-Line 'OK' ("$($rig.Gpu.Name): the title's FSR 3.1 upscaler; AMD FSR 3 frame generation (needs AMD's FidelityFX files, not HAGS)")
+    if (-not $rig.Hags) {
+        Write-Line 'INFO' 'Hardware-accelerated GPU scheduling is off: it only affected DLSS Frame Generation, which is not in this build; AMD FSR 3 frame generation does not need it'
     }
 
     # Windows 10's own Direct3D 12 stops at shader model 6.5; victory.exe offers Microsoft's newer one when it is missing.
@@ -443,13 +444,14 @@ function Get-RigSettings($rig) {
     if ($Dlss -ne 'auto') { $why.Add("DLSS '$Dlss' asked, but DLSS is not in this build: the upscaler is the title's FSR 3.1") }
     else { $why.Add("upscaler FSR 3.1: the title's own FidelityFX (DLSS is not in this build)") }
 
-    # Frame generation: AMD FSR 3 on any card with GPU scheduling on (2x, what FSR 3 gives). The layer is
-    # CPU-bound near 30 frames a second, so this is where smoothness comes from.
+    # Frame generation: AMD FSR 3 on any card (2x, what FSR 3 gives). It needs only AMD's FidelityFX files
+    # (fetched by the launcher), not HAGS — that was a DLSS Frame Generation requirement, not an FSR 3 one.
+    # The layer is CPU-bound near 30 frames a second, so this is where smoothness comes from.
     if ($NoFrameGen) { $o.FrameGen = 0 }
     elseif ($FrameGen -ge 0) { $o.FrameGen = if ($FrameGen -eq 1) { 2 } else { $FrameGen } }
-    elseif ($rig.Hags) { $o.FrameGen = 2 }
+    else { $o.FrameGen = 2 }
     if ($o.FrameGen -ge 2) {
-        $why.Add(("FSR 3 frame generation {0}x: GPU scheduling on; the layer renders near 30 fps, shown {1}" -f $o.FrameGen, $(if ($o.FrameGen -eq 2) { 'near 60' } else { 'more' })))
+        $why.Add(("FSR 3 frame generation {0}x; the layer renders near 30 fps, shown {1}" -f $o.FrameGen, $(if ($o.FrameGen -eq 2) { 'near 60' } else { 'more' })))
         # The launcher keeps a fifth of the card's budget out of the texture pool for frame generation, sized for a
         # 12 GB card. Frame generation itself takes about 2 GB; on a bigger card the rest can hold textures.
         if ($rig.Gpu.VramMB -gt 0) {
