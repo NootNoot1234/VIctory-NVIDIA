@@ -1,5 +1,7 @@
 # Starts the title with the settings this fork is played with (README.md, "How to run it").
-# It runs as the Series S, at 1280x720.
+# It runs as the Series S. The title itself renders its own 1280x720 scene (there is no DLSS in
+# this build to change it); VICTORY_DISPLAY_MODE below is only the window's size, and the upscaler
+# (FSR 3.1) takes that scene to the monitor.
 #   scripts\play.ps1 -Exe <path of your own copy's executable>
 # -Safe         without the newer, faster ways (the first thing to try when something is wrong)
 # -RayTracing   the title's own ray-traced indirect light: lit interiors, about a third slower

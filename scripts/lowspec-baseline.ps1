@@ -14,6 +14,8 @@ try {
         @{Args=@('test','--workspace','--locked')},
         @{Args=@('build','--release','--locked','-p','victory')}
     )) {
+        # The name the F3 panel calls this build (build.rs reads it); a baseline build is no exception.
+        if (-not $env:VICTORY_BUILD_NAME) { $env:VICTORY_BUILD_NAME = 'v0.1.0-baseline' }
         $a = $argsList.Args
         & cargo @a
         if ($LASTEXITCODE -ne 0) { throw "Baseline cargo $a failed with $LASTEXITCODE" }

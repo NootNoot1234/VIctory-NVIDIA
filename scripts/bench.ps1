@@ -499,6 +499,8 @@ if ($From) {
 if ($Build) {
     Push-Location $root
     try {
+        # The name the F3 panel and the logs call this build (build.rs reads it).
+        if (-not $env:VICTORY_BUILD_NAME) { $env:VICTORY_BUILD_NAME = 'v0.1.0-local' }
         cargo build --profile diag -p victory --features diagnostics
         if ($LASTEXITCODE -ne 0) { throw 'build failed' }
     } finally { Pop-Location }

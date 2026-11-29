@@ -617,6 +617,13 @@ pub(crate) fn take_left_out() -> u64 {
     make::take_left_out()
 }
 
+/// The pipelines left out on purpose since the last [`take_left_out`], without
+/// draining it (the performance panel reads this every sample).
+#[cfg(windows)]
+pub(crate) fn left_out_now() -> u64 {
+    make::left_out_now()
+}
+
 /// Draws and dispatches dropped since the last [`take_drops`], by reason
 /// (diagnostics).
 #[cfg(all(windows, feature = "diagnostics"))]

@@ -560,9 +560,20 @@ static WAITING: AtomicU64 = AtomicU64::new(0);
 /// purpose ([`left_out`]), since the last [`take_left_out`].
 static LEFT_OUT: AtomicU64 = AtomicU64::new(0);
 
+/// The last [`take_left_out`]'s mark ([`LEFT_OUT`] is never reset to 0).
+static LEFT_OUT_TAKEN: AtomicU64 = AtomicU64::new(0);
+
 /// See [`LEFT_OUT`] (for the frame line).
 pub(crate) fn take_left_out() -> u64 {
-    LEFT_OUT.swap(0, Ordering::Relaxed)
+    let all = LEFT_OUT.load(Ordering::Relaxed);
+    all.saturating_sub(LEFT_OUT_TAKEN.swap(all, Ordering::Relaxed))
+}
+
+/// The pipelines left out on purpose since the last [`take_left_out`], without
+/// draining it (the performance panel reads this every sample; the frame line
+/// reads [`take_left_out`]).
+pub(crate) fn left_out_now() -> u64 {
+    LEFT_OUT.load(Ordering::Relaxed).saturating_sub(LEFT_OUT_TAKEN.load(Ordering::Relaxed))
 }
 
 /// Pipelines queued and not made yet (for the frame line).
