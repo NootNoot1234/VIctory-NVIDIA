@@ -485,7 +485,7 @@ fn settings(o: &Play, menu: &[(String, String)]) -> (BTreeMap<String, String>, b
     set("VICTORY_MENU_FPS", &fps.to_string());
     let mut off = Vec::new();
     if matches!(fg_type, "auto" | "fsr") && (framegen || o.framegen_ready && !o.no_framegen_ready) {
-        off.push("FRAME GEN: FSR 3 NEEDS THE TITLE'S FIDELITYFX PATH (VICTORY_FSR_PATH=1) AND AMD'S FILES (VICTORY_FIDELITYFX_DIR)");
+        off.push("FRAME GEN: FSR 3 NEEDS THE TITLE'S FIDELITYFX PATH (VICTORY_FSR_PATH=1) AND AMD'S FILES (VICTORY_FIDELITYFX_DIR)".to_owned());
         if times > 2 {
             off.push(format!(
                 "FRAME GEN: THIS BUILD'S FSR 3 GENERATES 2X (ONE INTERPOLATED FRAME PER RENDER); {times}X IS ACCEPTED BUT RUNS AT 2X"
@@ -493,7 +493,7 @@ fn settings(o: &Play, menu: &[(String, String)]) -> (BTreeMap<String, String>, b
         }
     }
     if series_s && s_res != "720" {
-        off.push("SERIES S PICTURE SET BACK TO 1280X720: OTHER SIZES NEEDED DLSS, WHICH THIS BUILD DOES NOT HAVE");
+        off.push("SERIES S PICTURE SET BACK TO 1280X720: OTHER SIZES NEEDED DLSS, WHICH THIS BUILD DOES NOT HAVE".to_owned());
     }
     if !off.is_empty() {
         set(NO_DLSS_NOTE, &off.join("\n"));
