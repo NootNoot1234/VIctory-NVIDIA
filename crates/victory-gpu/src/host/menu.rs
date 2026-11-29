@@ -214,7 +214,7 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_ADVISOR", label: "WHAT LIMITS FPS (F2)", values: &[("0", "OFF"), ("1", "ON")], live: true },
     // The launcher's own choices.
     Item { var: FSR_PATH, label: "FSR 3.1 UPSCALER", values: ON_UNSET, live: false },
-    Item { var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")], live: false },
+    Item { var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X"), ("3", "3X (RUNS 2X)"), ("4", "4X (RUNS 2X)"), ("5", "5X (RUNS 2X)"), ("6", "6X (RUNS 2X)")], live: false },
     // The frame generation of this build: AMD FSR 3 (auto and fsr are both it;
     // DLSS frame generation and FSR 4 are not in the build).
     Item { var: "VICTORY_MENU_FG_TYPE", label: "FRAME GEN TYPE", values: &[("auto", "AUTO"), ("fsr", "FSR 3")], live: false },
@@ -282,8 +282,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
         FSR_PATH => ABOUT_FSR_PATH,
         FRAMEGEN => [
             "ADDS FRAMES MADE BETWEEN THE GAME FRAMES: SMOOTHER",
-            "MOTION, A LITTLE MORE DELAY ON YOUR INPUT. 2X SHOWS TWICE",
-            "THE FRAMES. NEEDS FSR 3'S FILES (VICTORY_FIDELITYFX_DIR).",
+            "MOTION, A LITTLE MORE DELAY ON YOUR INPUT. THIS BUILD'S FSR 3",
+            "FRAME GENERATION GENERATES 2X: ONE INTERPOLATED FRAME PER",
+            "RENDER. 3X-6X ARE ACCEPTED BY THE MENU AND LAUNCHER BUT THE",
+            "FSR 3 SDK MAKES NO EXTRA FRAMES, SO THEY RUN AT 2X TOO.",
+            "NEEDS FSR 3'S FILES (VICTORY_FIDELITYFX_DIR).",
         ],
         "VICTORY_MENU_FG_TYPE" => [
             "WHICH FRAME GENERATION: AMD FSR 3, THE ONE THIS BUILD HAS.",

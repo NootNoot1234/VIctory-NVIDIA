@@ -1581,6 +1581,11 @@ fn note(host: &crate::host::HostList, up: &Upscale, id: u64) {
     else {
         if fsr::ml_active() {
             once!(warn, "FSR 4: upscale depth or motion has no host copy");
+        } else {
+            // FSR 3 frame generation takes its depth and motion vectors from
+            // these host copies: without them there is nothing to interpolate
+            // from, and it stays off no matter what the menu asked for.
+            once!(warn, "FSR 3 frame generation: the upscale depth or motion has no host copy; it stays off");
         }
         return;
     };
@@ -1879,6 +1884,13 @@ pub(crate) fn submitted(id: u64, camera: Option<fsr::camera::Recording>) {
         if latest.as_ref().is_none_or(|l| l.id < noted.id) {
             *latest = Some(noted);
         }
+    } else if id != 0 && !fsr::ml_active() {
+        // An upscale id was submitted but no noted depth/motion was waiting
+        // for it: the inputs were never recorded (the title's upscale did not
+        // run through the noted path, or they were dropped). FSR 3 frame
+        // generation gets nothing this present — say so instead of failing
+        // silently, which is what made "FG on but no frames" hard to see.
+        once!(warn, id, "FSR 3 frame generation: an upscale was submitted with no noted depth/motion; that present gets no frame generation");
     }
 }
 
@@ -2713,10 +2725,22 @@ fn dlssg_generated_frames(on: bool, wanted: u32, max_supported: impl FnOnce() ->
 
 /// Frames shown for each one rendered with frame generation on, as asked at the start:
 /// `VICTORY_FRAMEGEN_X=2..6` (2 unless set); 0: ready but off until the settings menu asks.
+/// Values above 2 are accepted and logged, but FSR 3's frame generation generates one
+/// interpolated frame per render (2x), so they run at 2x in this build.
 pub(crate) fn framegen_times() -> u32 {
     static TIMES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *TIMES.get_or_init(|| {
-        std::env::var("VICTORY_FRAMEGEN_X").ok().and_then(|v| v.trim().parse::<u32>().ok()).map_or(2, |n| if n == 0 { 0 } else { n.clamp(2, 6) })
+        let n = std::env::var("VICTORY_FRAMEGEN_X")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .map_or(2, |n| if n == 0 { 0 } else { n.clamp(2, 6) });
+        if n > 2 {
+            tracing::info!(
+                asked = n,
+                "FSR 3 frame generation: asked for {n}x frames shown; this build's FSR 3 generates 2x (one interpolated frame per render), so it runs at 2x"
+            );
+        }
+        n
     })
 }
 
@@ -2757,10 +2781,17 @@ pub(crate) fn framegen_kind() -> Option<&'static str> {
 }
 
 /// Asks frame generation off (0) or for `times` frames shown for each one rendered (2..6;
-/// FSR 3 frame generation shows 2 for any of them), from the next present on.
+/// FSR 3 frame generation shows 2 for any of them: the FSR 3 SDK makes one
+/// interpolated frame per render, so 3..6 are accepted and logged but run at
+/// 2x), from the next present on.
 pub(crate) fn set_framegen(times: u32) {
-    FG_WANTED.store(if times == 0 { 0 } else { times.clamp(2, 6) }, Relaxed);
-    tracing::info!(times, kind = framegen_kind().unwrap_or("none"), "frame generation: asked from the settings menu");
+    let asked = if times == 0 { 0 } else { times.clamp(2, 6) };
+    FG_WANTED.store(asked, Relaxed);
+    if times > 2 {
+        tracing::info!(times, kind = framegen_kind().unwrap_or("none"), "frame generation: asked from the settings menu (FSR 3 generates 2x; this build has no path for higher, so it runs at 2x)");
+    } else {
+        tracing::info!(times, kind = framegen_kind().unwrap_or("none"), "frame generation: asked from the settings menu");
+    }
 }
 
 /// For the frame-rate texts: frames shown for each one rendered (1 without frame generation).
@@ -3327,10 +3358,10 @@ pub(crate) fn line(frames: f64) {
          {} still open; {takes} presents held off, {misses} presents not held off",
         BINK_MOVIES_OPEN.load(Relaxed)
     );
-    if let Some((on, off, failed, hudless)) = fsr::line_counts() {
+    if let Some((on, off, failed, hudless, generated)) = fsr::line_counts() {
         let version = if fsr::ml_active() { "FSR 4" } else { "FSR 3" };
         tracing::info!(
-            "{version} frame generation: {on} presents with it on ({hudless} with the colour without the interface), {off} off, {failed} prepare dispatches failed"
+            "{version} frame generation: {on} presents with it on ({hudless} with the colour without the interface), {off} off, {failed} prepare dispatches failed, {generated} interpolated frames generated (2x: one per on present)"
         );
     }
     let Some(plan) = PLAN.get() else { return };

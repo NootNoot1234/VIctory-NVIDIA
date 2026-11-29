@@ -55,6 +55,9 @@ fn threads() -> usize {
         // A quarter of the target's 14 physical cores ([`crate::target`]):
         // landing is a burst that follows a fetch, and a quarter of the
         // cores keeps it from competing with the pipeline and list pools.
+        // The script's option-5 "big pools" (PLAY_FRAMEGEN.cmd) raises this
+        // only on 16/24+ logical-CPU hosts via VICTORY_LAND_THREADS; a
+        // 14-core host keeps the quarter.
         asked.unwrap_or(crate::target::worker_threads() / 4).clamp(1, crate::target::worker_threads())
     })
 }

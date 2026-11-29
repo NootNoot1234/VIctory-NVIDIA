@@ -306,7 +306,16 @@ fn generated(fps: f64, reading: crate::streamline::FramegenReading) -> String {
         FramegenReading::Dlss(Some(per)) => {
             format!("FRAME GEN ON {per}X  SHOWN {:.1} FPS", fps * f64::from(per))
         }
-        FramegenReading::Fsr => "FSR 3 FRAME GEN ON  TARGET 2X".to_owned(),
+        FramegenReading::Fsr => {
+            // The real counter: interpolated frames FSR 3 has actually
+            // dispatched. If it stays 0 while "ON", generation is asked but
+            // blocked (no fresh depth/motion, no line, no context) — the log
+            // names the reason. Kept compact to fit the panel's column budget.
+            format!(
+                "FSR 3 FRAME GEN ON 2X  GEN {}",
+                crate::streamline::fsr::generated_frames()
+            )
+        }
     }
 }
 
@@ -982,8 +991,9 @@ mod tests {
         assert_eq!(generated(27.5, Dlss(Some(0))), "FRAME GEN ON 0X  SHOWN 0.0 FPS");
         assert_eq!(generated(27.5, Dlss(Some(1))), "FRAME GEN ON 1X  SHOWN 27.5 FPS");
         assert_eq!(generated(27.5, Dlss(Some(2))), "FRAME GEN ON 2X  SHOWN 55.0 FPS");
-        assert_eq!(generated(27.5, Fsr), "FSR 3 FRAME GEN ON  TARGET 2X");
+        assert_eq!(generated(27.5, Fsr), "FSR 3 FRAME GEN ON 2X  GEN 0");
         assert!(generated(999.9, Dlss(Some(6))).len() <= COLUMNS as usize);
+        assert!(generated(27.5, Fsr).len() <= COLUMNS as usize);
     }
 
     /// The upscaling line names DLSS's mode and preset, and fits the box.
