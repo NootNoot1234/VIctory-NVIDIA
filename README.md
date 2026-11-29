@@ -218,6 +218,7 @@ absent entries.
 
 ```
 metric                          handled / total   %    stub  not-impl  bar
+Xbox calls (imports implemented)343 / 343      100.0%   0        0      ████████████████████████████████████████
 gfx10 named opcodes             404 / 1232       32.8%   0      828      █████████████░░░░░░░░░░░░░░░░░░░░░
 unique VICTORY_* switches       757 / 849        89.2%   0       92      ██████████████████████████████████░░
 extern "system" fn              618 / 633        97.6%  15        0      ████████████████████████████████████████░
@@ -225,8 +226,33 @@ hle_export! macros              284 / 284       100.0%   0        0      ██�
 hle console modules             26 / 35          74.3%   9        0      ████████████████████████████████░░░░░░
 ```
 
+### Positions requiring translation (each a row, counted from this tree)
+
+Every position where the title's Xbox representation still needs (or is) a
+translation is listed below with its total count in this tree. The shader
+side is the front line for artifacts such as the purple light/glow bleed —
+opcodes with no dedicated lowering arm and operand fields that fall through
+to a generic path are the first places to look.
+
+| Position (translation target)                     | Total | Handled | Not yet handled |
+|---------------------------------------------------|------:|--------:|----------------:|
+| gfx10 named opcodes (`opcodes.rs`)               | 1232  |   404   |       828       |
+| gfx10 operand fields (scalar/vector/const/literal/attr) | 5   |   5    |        0        |
+| shader program kinds (vertex, pixel, compute, mesh) | 4    |   4    |        0        |
+| DXIL instruction kinds (census `KINDS`)          |  26   |   26   |        0        |
+| HLE console imports (Xbox calls)                 |  343  |   343  |        0        |
+| `extern "system" fn` stubs (victory-hle)         |  633  |   618  |       15        |
+| `hle_export!` macro invocations                   |  284  |   284  |        0        |
+| `hle` console modules (`modules/*.rs`)            |  35   |   26   |        9        |
+
 How each count is taken:
 
+- **Xbox calls** — `343` functions the title imports that Victory implements:
+  `284` `hle_export!` invocations plus the `59` `HleExport { … }` entries built
+  by hand in the modules (`d3d12x` data/interface ids and `function(…)`s,
+  `files` `FIOPEN`/`FIOPEN_WIDE`, `net` ordinal imports, `xmem`
+  `VirtualQuery`/`VirtualProtect`/`VirtualFree`, `xaudio2` `#1`,
+  `gameinput` `#1`). All are wired (the registry resolves them).
 - **gfx10 named opcodes** — `1232` quoted opcode names in
   `crates/victory-shader/src/gfx10/opcodes.rs`. **Handled** = `404` names that
   appear as string literals in the emit lowering crate

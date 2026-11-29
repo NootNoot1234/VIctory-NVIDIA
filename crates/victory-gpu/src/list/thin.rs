@@ -489,7 +489,10 @@ fn back_list(kind: u32) -> This {
 
 fn start() {
     // [`crate::target`]: the default is a quarter of the 14 physical
-    // cores, and never more workers than cores.
+    // cores, and never more workers than cores. The script's option-5
+    // "big pools" (PLAY_FRAMEGEN.cmd) raises this only on 16/24+ logical-CPU
+    // hosts via VICTORY_THIN_THREADS; a 14-core host keeps the quarter, so
+    // the pool does not oversubscribe the CPU.
     let threads = std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(crate::target::worker_threads() / 4).clamp(1, crate::target::worker_threads());
     for i in 0..threads {
         let worker = move || {

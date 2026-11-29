@@ -58,6 +58,10 @@ param(
     [string]$Splash = '',
     [switch]$NoPreloadWindow,
     [switch]$WarmUsed,
+    # The game process is raised to High priority once it starts (the submitting thread is the limit; option 5
+    # of PLAY_FRAMEGEN.cmd measured the lift with it). -NoHighPriority turns this off for a run that should stay at
+    # normal priority.
+    [switch]$NoHighPriority,
     # What the F1 menu saved (victory-settings.txt) is left out: this call's options stand. For runs
     # that are compared with each other: a saved frame-generation or resolution choice went over this call's.
     [switch]$NoMenu,
@@ -109,6 +113,12 @@ $settings = @{
     # and the prologue's cell, release, every pipeline warmed) with more frames over 50 ms, and the switch
     # fxceless/victory-fork #89 found characters' skin missing with on an RTX 5070 Laptop.
     VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
+    # Option 5 of PLAY_FRAMEGEN.cmd (EXTREME Series S) on the 14-core target: its measured lift came from
+    # placed-order submissions (VICTORY_PLACED_ORDER=1: the whole submission is no longer refused for one copy
+    # at its place in a list, which stood 40-60 ms) plus no frame cap and High priority (both below). The
+    # "big pools" worker counts option 5 also sets are gated to 16/24+ logical-CPU hosts in that launcher, so
+    # they stay off on a 14-core host; name them here only so the log shows the profile.
+    VICTORY_PLACED_ORDER = '1'
     VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_JOIN_COPIES = '1'; VICTORY_CARD_STEPS = '2'
     # Not VICTORY_CARD_AWAKE (a compute job kept running between submissions): slower in the game, 17.4 fps against
     # 19.0 on an RTX 4070 Ti SUPER, and it held a menu back (#771). -More @{VICTORY_CARD_AWAKE='1'} turns it on.
@@ -348,6 +358,18 @@ try {
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
     $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false); $psi.WorkingDirectory = $repo
     $p = [Diagnostics.Process]::Start($psi)
+    if (-not $NoHighPriority) {
+        # Raise the game to High priority once it is up (the submitting thread is the limit). Option 5 measured the lift.
+        $null = Start-Job -ArgumentList $repo -ScriptBlock {
+            param($r)
+            $end = (Get-Date).AddMinutes(15)
+            while ((Get-Date) -lt $end) {
+                $proc = Get-Process victory -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$r*" }
+                if ($proc) { $proc | ForEach-Object { $_.PriorityClass = 'High' }; break }
+                Start-Sleep -Seconds 2
+            }
+        }
+        Write-Host 'The game process goes to High priority once it starts.'
     while ($null -ne ($line = $p.StandardOutput.ReadLine())) { $writer.WriteLine($line); $line }
     $p.WaitForExit()
     $global:LASTEXITCODE = $p.ExitCode

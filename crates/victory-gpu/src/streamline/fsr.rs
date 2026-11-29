@@ -308,6 +308,11 @@ static FFX: OnceLock<Ffx> = OnceLock::new();
 static SWAP_CHAIN: AtomicBool = AtomicBool::new(false);
 static ML_ACTIVE: AtomicBool = AtomicBool::new(false);
 static GENERATED_DISPATCHES: AtomicU64 = AtomicU64::new(0);
+/// Interpolated frames the FSR 3 frame generation actually dispatched (its
+/// SDK generates exactly one frame per render, so this is the real 2x
+/// generation, counted regardless of the ML path, which this build has none
+/// of). Counted on every successful frame generation dispatch while on.
+static GENERATED_FRAMES: AtomicU64 = AtomicU64::new(0);
 /// Frame generation ran on the last present.
 static ON: AtomicBool = AtomicBool::new(false);
 /// The class of the previous title present. On Game -> Movie the context is
@@ -510,6 +515,13 @@ pub(crate) fn live_swap_chain() -> bool {
 /// Frames shown for each one rendered: 2 while frame generation runs.
 pub(crate) fn shown_per_frame() -> Option<u32> {
     (SWAP_CHAIN.load(Relaxed) && ON.load(Relaxed)).then_some(2)
+}
+
+/// Interpolated frames FSR 3 frame generation has dispatched in total (the
+/// real generation counter; grows only when generation is on and inputs
+/// reach it). For the stats panel (F3) and logs.
+pub(crate) fn generated_frames() -> u64 {
+    GENERATED_FRAMES.load(Relaxed)
 }
 
 /// Our swap chain, made by FidelityFX for `hwnd` on `queue` (the frame
@@ -718,8 +730,14 @@ unsafe extern "C" fn generate(params: *mut Header, user: *mut c_void) -> u32 {
     // SAFETY: `user` is the boxed frame generation context the configuration
     // named; `params` the swap chain's dispatch description.
     let code = unsafe { (ffx.dispatch)(user.cast(), params) };
-    if code == OK && ml_active() {
-        GENERATED_DISPATCHES.fetch_add(1, Relaxed);
+    if code == OK {
+        // FSR 3's swap chain generates one interpolated frame per dispatch;
+        // that is the frame generation this build runs, so it is counted
+        // whether or not the ML path (FSR 4, absent here) is active.
+        GENERATED_FRAMES.fetch_add(1, Relaxed);
+        if ml_active() {
+            GENERATED_DISPATCHES.fetch_add(1, Relaxed);
+        }
     }
     code
 }
@@ -802,6 +820,12 @@ pub(crate) fn before_present(
     // Take the newest inputs even while held off: leaving them queued would
     // let the first present after the movie generate from stale movie frames.
     let mut fresh = super::fresh_inputs().filter(|_| wanted);
+    if wanted && fresh.is_none() {
+        // Asked for, the line is up, but nothing new was noted: the depth and
+        // motion vectors never reached the presenter (the title's upscale did
+        // not record them, or their host copies failed). Generation stays off.
+        once!(warn, "FSR 3 frame generation: asked and the line is up, but no fresh depth/motion reached the presenter; frame generation stays off");
+    }
     if live.ml.is_some() {
         if let Some(inputs) = &fresh {
             once!(info, pose = inputs.pose.is_some(), view_space_to_meters = inputs.view_space_to_meters,
@@ -852,7 +876,15 @@ pub(crate) fn before_present(
                     live.framegen = Some((context, size, render, format, flags, hudless_format));
                     live.refused = None;
                 }
-                None => live.refused = Some((size, render)),
+                None => {
+                    live.refused = Some((size, render));
+                    once!(
+                        warn,
+                        display = ?size,
+                        max_render = ?render,
+                        "FSR 3 frame generation: its frame generation context was refused by FidelityFX; frame generation stays off"
+                    );
+                }
             }
         }
     }
@@ -1172,14 +1204,21 @@ fn surface_format(format: DXGI_FORMAT) -> u32 {
 }
 
 /// For the frame-rate line: presents with FSR 3 frame generation on and off
-/// since the last one, and prepare dispatches that failed; `None` if it is
-/// not in use.
-pub(crate) fn line_counts() -> Option<(u64, u64, u64, u64)> {
+/// since the last one, prepare dispatches that failed, the colour given
+/// without the interface, and the interpolated frames the FSR 3 frame
+/// generation actually dispatched; `None` if it is not in use.
+pub(crate) fn line_counts() -> Option<(u64, u64, u64, u64, u64)> {
     // (Every tenth frame-rate line: about every ten seconds.)
     static LINES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let due = LINES.fetch_add(1, Relaxed) % 10 == 9;
     (SWAP_CHAIN.load(Relaxed) && due).then(|| {
-        (PRESENTS_ON.swap(0, Relaxed), PRESENTS_OFF.swap(0, Relaxed), FAILED.swap(0, Relaxed), HUDLESS_GIVEN.swap(0, Relaxed))
+        (
+            PRESENTS_ON.swap(0, Relaxed),
+            PRESENTS_OFF.swap(0, Relaxed),
+            FAILED.swap(0, Relaxed),
+            HUDLESS_GIVEN.swap(0, Relaxed),
+            GENERATED_FRAMES.swap(0, Relaxed),
+        )
     })
 }
 
