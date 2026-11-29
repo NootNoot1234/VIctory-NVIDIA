@@ -2,7 +2,7 @@
 # 2560x1440 output, FSR 3.1 - the title's own FidelityFX - as the upscaler; FSR 3 frame generation with -FrameGen).
 #
 #   .\scripts\play-foxhound.ps1 -Exe 'D:\MyDump\game_scarlett_master.exe'
-#   .\scripts\play-foxhound.ps1 -Exe ... -SeriesS             Series S profile (1280x720 inside, faster, softer)
+#   .\scripts\play-foxhound.ps1 -Exe ... -SeriesS             Series S profile (faster, softer; the title renders its own 1280x720 scene, there is no DLSS here)
 #   .\scripts\play-foxhound.ps1 -Exe ... -Build diag          diagnostics build (slower; captures, timelines)
 #   .\scripts\play-foxhound.ps1 -Exe ... -FrameGen            FSR 3 frame generation (needs AMD's FidelityFX files)
 #   .\scripts\play-foxhound.ps1 -Exe ... -WarmUsed            warm pipelines seen in earlier runs, then exit
@@ -269,6 +269,9 @@ if (-not (Test-Path $victory)) {
     Write-Host 'Building the layer (a few minutes the first time) ...'
     Push-Location $repo
     try {
+        # The name the F3 panel and the logs call this build (build.rs reads it): a sensible default
+        # here, so the panel never names a build made this way "unknown".
+        if (-not $env:VICTORY_BUILD_NAME) { $env:VICTORY_BUILD_NAME = 'v0.1.0-local' }
         if ($Build -eq 'diag') { cargo build --locked --profile diag -p victory --features diagnostics }
         else { cargo build --release --locked -p victory }
     } finally { Pop-Location }

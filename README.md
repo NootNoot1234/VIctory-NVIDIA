@@ -171,7 +171,12 @@ Before calling this branch done, on the RDNA 2 rig:
 1. **Build**: `cargo build --locked --release -p victory` (and the diagnostics
    build `cargo build --locked --profile diag -p victory --features
    diagnostics` for `bench.ps1`). `cargo clippy --all-targets -- -D warnings`
-   must be clean (the repo denies warnings).
+   must be clean (the repo denies warnings). The name the F3 panel and the logs
+   call the build is taken from `VICTORY_BUILD_NAME` when set, else the release
+   tag, else the commit — a build outside a checkout falls back to the version
+   (`v0.1.0-local`), never to `unknown`; the launcher scripts that build
+   (`scripts/play-foxhound.ps1`, `scripts/bench.ps1`,
+   `scripts/lowspec-baseline.ps1`) set it before they call cargo.
 2. **First start**: `victory.exe play <exe>` — the start's notice should say
    FSR 3.1 upscaler, no DLSS; frame generation off unless asked.
 3. **FSR 3 frame generation without HAGS**: with HAGS **off**
@@ -712,7 +717,7 @@ already.
 | `-FrameGen`, `-FrameGenX 2` | FSR 3 frame generation on from the start, 2 frames shown for each one rendered |
 | `-Dlss off` | accepted but ignored (DLSS is not in this build; the upscaler is the title's FSR 3.1) |
 | `-Fps 60` | a frame rate cap (30 is the title's own) |
-| `-SeriesS` | the Series S profile: 1280x720 inside, faster, softer |
+| `-SeriesS` | the Series S profile: faster, softer (the title renders its own 1280x720 scene, there is no DLSS here to change it) |
 | `-Res 1080to1440` / `4k` | scene at 1080p upscaled by the title / the stock 3840x2160 output |
 | `-FrameGenReady` | frame generation made ready but off, so the F1 menu can switch it while playing |
 | `-FgType auto` / `fsr` | which frame generation (both are AMD FSR 3 here); FSR 3's DLLs from `VICTORY_FIDELITYFX_DIR`, else `amd-sdk\FidelityFX\bin` here |

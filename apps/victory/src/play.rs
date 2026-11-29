@@ -192,7 +192,7 @@ pub(crate) struct Play {
     /// The title's executable. Without it: `game_scarlett_master.exe` beside
     /// this program, else in the current folder.
     exe: Option<PathBuf>,
-    /// The Series S profile (1280x720 inside: faster, softer).
+    /// The Series S profile (the title's own 1280x720 scene, no DLSS here: faster, softer).
     #[arg(long)]
     series_s: bool,
     /// 1440: output and scene 2560x1440; 1080to1440: scene 1920x1080
@@ -399,8 +399,10 @@ fn settings(o: &Play, menu: &[(String, String)]) -> (BTreeMap<String, String>, b
     // DLSS is off in this build whatever was asked or saved: there is no
     // NVIDIA path to take the upscalings.
     let dlss = "off";
-    // Series S picture: the scene's size, which with DLSS on was its mode (the menu keeps the
-    // two matched); without DLSS the scene stays at the title's own 720.
+    // Series S picture: the scene's size the menu shows, which with DLSS on was its mode (the menu
+    // keeps the two matched); without DLSS this is display only -- the title renders its own
+    // 1280x720 scene at every size here (see the off note at the menu line below), and the size
+    // only reaches the menu's value VICTORY_MENU_S_RES, never the renderer.
     let s_res = saved("VICTORY_MENU_S_RES")
         .and_then(|r| S_SIZES.iter().find(|(h, _)| *h == r))
         .map_or("720", |(h, _)| *h);
