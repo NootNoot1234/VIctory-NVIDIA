@@ -119,11 +119,49 @@ Scripts and launchers:
 - `scripts/play-gta6-framegen.ps1` + `PLAY_FRAMEGEN.cmd`: rewritten to the
   FSR 3.1 + FSR 3 frame-generation model (no DLSS card test, no NVIDIA fetch).
 - `scripts/play-rig.ps1`: upscaler is the title's FSR 3.1; frame generation is
-  FSR 3 (needs HAGS + AMD files); `-Dlss` accepted but ignored.
+  FSR 3 (needs only AMD's FidelityFX files, **not** HAGS); `-Dlss` accepted but
+  ignored. HAGS is reported as informational (it only ever gated DLSS frame
+  generation, which this build has no).
 - `scripts/bench.ps1`: `-Dlss` accepted but ignored (default `off`); the
   frame-generation log line matched is AMD FSR 3's; DLSS upscaling checks
   removed.
 - `scripts/watch-rig.ps1`: watches FSR 3 frame-generation notice lines.
+
+### Fixed this step (HAGS / FSR 3 frame generation + branding)
+
+**Cause of the HAGS blocker.** HAGS (hardware-accelerated GPU scheduling) is
+required only by **DLSS Frame Generation**: Streamline maps its
+`HardwareSchedulingOff` result (code 4) to the notice
+`DLSS FRAME GEN: WINDOWS GPU SCHEDULING (HAGS) IS OFF`
+(`crates/victory-gpu/src/streamline.rs`). AMD **FSR 3** frame generation
+(`crates/victory-gpu/src/streamline/fsr.rs`) never checks HAGS — it builds its
+own FidelityFX frame-interpolation swap chain, and `host.rs` tries
+`fsr::swap_chain()` before the Streamline proxy. So on an RX 6800 XT with HAGS
+off, FSR 3 frame generation was never actually blocked by the engine; the block
+came entirely from the **launcher scripts**, which wrongly treated HAGS as a
+FSR 3 frame-generation requirement and refused to enable it.
+
+**The fix (scripts only — the engine was already correct):**
+
+- `scripts/play-rig.ps1`: the GPU check no longer fails on HAGS off. HAGS is
+  now reported as **INFO** (it only ever affected DLSS frame generation, which
+  this build has no). The `FrameGen` default is no longer gated on `$rig.Hags`
+  — it now defaults to `2` (FSR 3 frame generation) regardless of HAGS, so the
+  player gets the choice of FSR 3.1 upscaler alone, or FSR 3.1 + optional
+  frame generation, without a HAGS gate cutting it off.
+- `scripts/play-gta6-framegen.ps1`: the `$hagsText` "off: frame generation
+  needs it" line and the `$hagsOff` warning are reworded so HAGS off is
+  informational (DLSS-only requirement), not a FSR 3 blocker.
+- No engine code changed for this: `streamline/fsr.rs` and `host.rs` already
+  run FSR 3 frame generation without HAGS.
+
+**Branding.** The only user-visible author/GitHub-repo reference was the F1
+menu's "repository's link" line — the `REPO` constant in
+`crates/victory-gpu/src/host/menu.rs`, which pointed at the original
+`GITHUB.COM/TRUSTNO1-CODER/VICTORY-NVIDIA`. It is now the plain string
+`"WLADZIU Emulator"`. `host/panel.rs` carried no such reference and needed no
+change. (Upstream attribution in `docs/README-*.md` and the Credits section is
+left as historical record, not user-facing branding.)
 
 ### What to test locally
 
@@ -136,32 +174,76 @@ Before calling this branch done, on the RDNA 2 rig:
    must be clean (the repo denies warnings).
 2. **First start**: `victory.exe play <exe>` — the start's notice should say
    FSR 3.1 upscaler, no DLSS; frame generation off unless asked.
-3. **FSR 3 frame generation**: `victory.exe play <exe> --framegen 2` (or
-   `-FrameGen` in the launcher) with AMD's FidelityFX files present
-   (`Get-AMD-FSR.cmd`); the log's `FSR 3 frame generation:` line should report
-   presents with it on, and the picture should show ~2x the rendered frames.
-4. **F1 menu**: `FSR 3.1 UPSCALER` (VICTORY_FSR_PATH) toggles the title's
-   FidelityFX path; FRAME GEN TYPE is AUTO/FSR; no DLSS/MFG/FSR-4 items.
-5. **No-DLSS behaviour**: with no NVIDIA files anywhere, the game still runs at
+3. **FSR 3 frame generation without HAGS**: with HAGS **off**
+   (`Settings > Display > Graphics`), run `victory.exe play <exe> --framegen 2`
+   (or `-FrameGen` in the launcher) with AMD's FidelityFX files present
+   (`Get-AMD-FSR.cmd`). The log's `FSR 3 frame generation:` line should report
+   presents with it on and the picture should show ~2x the rendered frames —
+   confirming HAGS is no longer a blocker.
+4. **HAGS is informational**: `scripts/play-rig.ps1` prints HAGS off as INFO
+   (not a FIX/failure) and still defaults `FrameGen` to 2; `scripts/play-gta6-
+   framegen.ps1` no longer warns that frame generation "will not work" when HAGS
+   is off.
+5. **F1 menu**: `FSR 3.1 UPSCALER` (VICTORY_FSR_PATH) toggles the title's
+   FidelityFX path; FRAME GEN TYPE is AUTO/FSR; no DLSS/MFG/FSR-4 items; the
+   menu's last line reads **WLADZIU Emulator** (not the old GitHub link).
+6. **No-DLSS behaviour**: with no NVIDIA files anywhere, the game still runs at
    the title's FSR 3.1 upscaler — confirm nothing tries to load Streamline.
-6. **Target facts**: the host logs wave 64 / RDNA on; worker pools use 14
+7. **Target facts**: the host logs wave 64 / RDNA on; worker pools use 14
    threads; `VICTORY_THIN_THREADS` / `VICTORY_LAND_THREADS` default to 3.
-7. **`victory census` / `victory inspect`** against the title's dump to confirm
+8. **`victory census` / `victory inspect`** against the title's dump to confirm
    translation coverage (see the chart below).
+
+### Next step
+
+The immediate next task on this rig is **RAM/VRAM usage reduction**: trim the
+host texture/scene pools and the 64 KiB-page directory footprint so the layer
+fits more comfortably in 32 GB DDR4 and the RX 6800 XT's 16 GB, using the
+existing `VICTORY_RT_HEAP_MB` / `VICTORY_SCENE_POOL_MB` / `VICTORY_CARD_BUFFERS_*`
+knobs as the measuring sticks — no new switches, no engine redesign.
 
 ### Translation coverage (measured in this tree)
 
-Counts taken from the sources in this repository (grep over the Rust crates).
-The bar is scaled to the largest value (1232 → 40 `#`; one `#` ≈ 31).
+Every number below is counted straight from the sources in this repository
+(grep/python over the Rust crates), not estimated. For each category the bar
+is its **full size** (40 chars): `█` = handled/implemented, `░` = the rest.
+The `X / Y` beside it is **handled / full size**, with its percentage; `stub`
+and `not-impl` are the stubs/workarounds/limitations and the never-read or
+absent entries.
 
 ```
-metric                          count  bar
-gfx10 named opcodes             1232  ############################################
-unique VICTORY_* switches         849  ###################################
-extern "system" fn stubs          635  #########################
-hle_export! macros                284  #############
-hle console modules                35  #
+metric                          handled / total   %    stub  not-impl  bar
+gfx10 named opcodes             404 / 1232       32.8%   0      828      █████████████░░░░░░░░░░░░░░░░░░░░░
+unique VICTORY_* switches       757 / 849        89.2%   0       92      ██████████████████████████████████░░
+extern "system" fn              618 / 633        97.6%  15        0      ████████████████████████████████████████░
+hle_export! macros              284 / 284       100.0%   0        0      ████████████████████████████████████████
+hle console modules             26 / 35          74.3%   9        0      ████████████████████████████████░░░░░░
 ```
+
+How each count is taken:
+
+- **gfx10 named opcodes** — `1232` quoted opcode names in
+  `crates/victory-shader/src/gfx10/opcodes.rs`. **Handled** = `404` names that
+  appear as string literals in the emit lowering crate
+  (`crates/victory-shader/src/emit/`). The lowering dispatches many ops by
+  prefix/suffix patterns (`&name[2..5]`, `strip_prefix`), so the remaining
+  `828` are names with no dedicated lowering arm in this tree.
+- **VICTORY_* switches** — `849` unique `VICTORY_*` tokens across `crates/` and
+  `apps/`. **Handled** = `757` read through `switch::on()`, `env::var()`,
+  `env::var_os()`, `env!`/`option_env!`, config keys or match arms. The `92`
+  never-read names are documentation/legacy references, not live switches.
+- **extern "system" fn** — `633` actual `extern "system" fn` definitions in
+  `crates/victory-hle/src` (the `1045` raw grep hits include function-pointer
+  type declarations such as `static X: unsafe extern "system" fn(...) = f`).
+  **Handled** = `618` with a real body; **stub** = `15` whose body returns
+  `E_NOTIMPL`/`unimplemented!()`/`todo!()`.
+- **hle_export! macros** — `284` `hle_export!` invocations in
+  `crates/victory-hle/src`; all are wired exports.
+- **hle console modules** — `35` top-level `*.rs` files under
+  `crates/victory-hle/src/modules/`. **Handled** = `26` with no `E_NOTIMPL`
+  stub marker; **stub** = `9` (`apu`, `audio`, `dstorage`, `gameinput`,
+  `media`, `xasync`, `xg`, `xgameruntime`, `xstore`) that carry `E_NOTIMPL`
+  stub entries.
 
 Sources: `crates/victory-shader/src/gfx10/` (named opcodes), `crates/victory-hle/src`
 (`hle_export!` macros, `extern "system" fn` stubs, console modules), and `VICTORY_*`

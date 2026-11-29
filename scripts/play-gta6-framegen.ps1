@@ -88,7 +88,7 @@ $hagsText = if ($hags -eq 2) {
 } elseif ($null -eq $hags -and $isWin11) {
     'default (on in Windows 11)'
 } else {
-    'off: frame generation needs it (Settings > Display > Graphics)'
+    'off (informational: it only affected DLSS Frame Generation, which is not in this build; AMD FSR 3 frame generation does not need it)'
 }
 
 if ($Check) {
@@ -149,7 +149,7 @@ if ($opts.FrameGen -and -not $hasFsr) {
     } catch { Write-Host "Could not get them ($($_.Exception.Message)): the game runs without frame generation." }
     if (-not $hasFsr) { Write-Host "AMD's files are still not in ${fx}: frame generation stays off. Get-AMD-FSR.cmd gets them on its own." }
 }
-if ($hagsOff) { Write-Host 'Hardware-accelerated GPU scheduling is off: frame generation will not work until it is on.' }
+if ($hagsOff) { Write-Host 'Hardware-accelerated GPU scheduling is off: it only affected DLSS Frame Generation, which is not in this build; AMD FSR 3 frame generation does not need it.' }
 
 # 4. Start (play-foxhound.ps1 builds target\release\victory.exe the first time).
 if (-not (Test-Path $victory)) { Write-Host 'First start: building the layer, a few minutes ...' }
