@@ -370,6 +370,7 @@ try {
             }
         }
         Write-Host 'The game process goes to High priority once it starts.'
+    }
     while ($null -ne ($line = $p.StandardOutput.ReadLine())) { $writer.WriteLine($line); $line }
     $p.WaitForExit()
     $global:LASTEXITCODE = $p.ExitCode
