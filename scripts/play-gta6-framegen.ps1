@@ -1,17 +1,15 @@
-# One-click GTA VI on trustno1-coder/VIctory-NVIDIA (foxhound base): DLSS Super Resolution and frame
-# generation (DLSS's on RTX 40 and later, AMD's FSR 3 on the cards before it).
-# PLAY_FRAMEGEN.cmd runs this. What it does, in order:
+# One-click GTA VI on trustno1-coder/VIctory-NVIDIA (foxhound base): the title's own FSR 3.1 upscaler and
+# AMD FSR 3 frame generation. PLAY_FRAMEGEN.cmd runs this. What it does, in order:
 #   1. finds the game folder (game_dir.txt in the repository folder, else a search of every drive)
 #   2. backs up the saves (7952987A in the configured data directory) and checks every file by SHA-256
-#   3. gets NVIDIA's DLSS files once (scripts\get-nvidia-sdks.ps1, from github.com/NVIDIA-RTX/Streamline)
-#  3b. on a card without DLSS frame generation, gets AMD's FSR 3 files once (scripts\get-amd-fsr.ps1, from
-#      github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK): the layer uses FSR 3 there, and without those
-#      files frame generation stays off ("FRAME GEN OFF: AMD FSR 3 FILES NOT FOUND" on the start's notice)
+#   3. gets AMD's FSR 3 files once (scripts\get-amd-fsr.ps1, from github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK):
+#      frame generation needs them, and without those files frame generation stays off ("FRAME GEN OFF: AMD FSR 3
+#      FILES NOT FOUND" on the start's notice). DLSS and FSR 4 are not in this build
 #   4. starts scripts\play-foxhound.ps1, which builds the layer the first time (a few minutes)
-# Modes: 1 Series X 1440p + DLSS Quality + frame generation 2x (default)
+# Modes: 1 Series X 1440p + FSR 3 frame generation 2x (default)
 #        2 same without frame generation
-#        3 Series S + DLSS Quality + frame generation 2x (faster, softer)
-#        4 Series X 1440p + DLSS Performance + frame generation 2x
+#        3 Series S + FSR 3 frame generation 2x (faster, softer)
+#        4 Series X 1440p + FSR 3 frame generation 2x
 param(
     [ValidateSet('1', '2', '3', '4', '5', '6')][string]$Mode = '1',
     [string]$GameDir = '',
@@ -56,46 +54,30 @@ if (-not (Test-GameDir $GameDir)) {
 $gameExe = Join-Path $GameDir 'game_scarlett_master.exe'
 
 switch ($Mode) {
-    '1' { $opts = @{ FrameGen = $true }; $what = 'Series X 2560x1440, DLSS Quality, frame generation 2x' }
-    '2' { $opts = @{}; $what = 'Series X 2560x1440, DLSS Quality, no frame generation' }
-    '3' { $opts = @{ SeriesS = $true; FrameGen = $true }; $what = 'Series S, DLSS Quality, frame generation 2x' }
-    '4' { $opts = @{ Dlss = 'performance'; FrameGen = $true }; $what = 'Series X 2560x1440, DLSS Performance, frame generation 2x' }
-    '5' { $opts = @{ SeriesS = $true; Dlss = 'performance'; FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series S, DLSS Performance, frame generation 2x, no cap, big pools, High priority' }
-    '6' { $opts = @{ Dlss = 'performance'; FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series X 2560x1440, DLSS Performance, frame generation 2x, no cap, big pools, High priority' }
+    '1' { $opts = @{ FrameGen = $true }; $what = 'Series X 2560x1440, FSR 3.1, frame generation 2x' }
+    '2' { $opts = @{}; $what = 'Series X 2560x1440, FSR 3.1, no frame generation' }
+    '3' { $opts = @{ SeriesS = $true; FrameGen = $true }; $what = 'Series S, FSR 3.1, frame generation 2x' }
+    '4' { $opts = @{ FrameGen = $true }; $what = 'Series X 2560x1440, FSR 3.1, frame generation 2x' }
+    '5' { $opts = @{ SeriesS = $true; FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series S, FSR 3.1, frame generation 2x, no cap, big pools, High priority' }
+    '6' { $opts = @{ FrameGen = $true; Fps = 1000 }; $what = 'EXTREME: Series X 2560x1440, FSR 3.1, frame generation 2x, no cap, big pools, High priority' }
 }
-$sl = Join-Path $repo 'nvidia-sdk\Streamline\bin\x64'
-$victory = Join-Path $repo 'target\release\victory.exe'
 $fx = Join-Path $repo 'amd-sdk\FidelityFX\bin'
+$victory = Join-Path $repo 'target\release\victory.exe'
 
-# DLSS frame generation is RTX 40 and later; before it the layer falls back to AMD's FSR 3 (2x at most),
-# which needs AMD's own DLLs. The same test the layer makes (victory-gpu, streamline::dlss_framegen_card).
-function Test-DlssFrameGenCard([string]$name) {
-    if (-not $name) { return $false }
-    $u = $name.ToUpperInvariant()
-    if ($u -match 'QUADRO') { return $false }
-    if ($u -match ' ADA|BLACKWELL|RTX PRO') { return $true }
-    return [bool]($u -match 'RTX\s*(40|50)\d\d(?!\d)')
-}
-$gpuName = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA' } | Select-Object -First 1).Name
-# Which frame generation is asked for: GTA6_FG_TYPE, then what was last chosen in the F1 menu, which wins
-# because play-foxhound.ps1 reads that same file over anything passed to it.
-$fgType = 'auto'
-if ($env:GTA6_FG_TYPE -in 'auto', 'dlss', 'fsr') { $fgType = $env:GTA6_FG_TYPE }
+$gpuName = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1).Name
+# The F1 menu's frame-generation choice (which play-foxhound.ps1 reads over anything passed to it) wins.
 $menuFile = Join-Path $repo 'victory-settings.txt'
+$fgType = 'auto'
 if (Test-Path -LiteralPath $menuFile) {
     foreach ($line in Get-Content -LiteralPath $menuFile) {
-        if ($line -match '^\s*VICTORY_MENU_FG_TYPE\s*=\s*(\w*)' -and $Matches[1] -in 'auto', 'dlss', 'fsr') { $fgType = $Matches[1] }
+        if ($line -match '^\s*VICTORY_MENU_FG_TYPE\s*=\s*(\w*)' -and $Matches[1] -in 'auto', 'fsr') { $fgType = $Matches[1] }
     }
 }
-# AMD's files are wanted when FSR 3 was chosen outright, or when auto has no DLSS frame generation to use.
-$needsFsr = ($fgType -eq 'fsr') -or ($fgType -eq 'auto' -and $gpuName -and -not (Test-DlssFrameGenCard $gpuName))
 $hasFsr = Test-Path (Join-Path $fx 'amd_fidelityfx_framegeneration_dx12.dll')
 $fsrText = if ($hasFsr) {
     "present ($fx)"
-} elseif ($needsFsr) {
-    'not yet (downloaded at first start: frame generation on this card needs it)'
 } else {
-    'not needed (this card does DLSS frame generation)'
+    'not yet (downloaded at first start: frame generation needs it)'
 }
 $hags = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode -ErrorAction SilentlyContinue).HwSchMode
 $isWin11 = [Environment]::OSVersion.Version.Build -ge 22000
@@ -113,8 +95,7 @@ if ($Check) {
     Write-Host "repo:    $repo"
     Write-Host "game:    $gameExe"
     Write-Host "mode:    $Mode ($what)"
-    Write-Host "DLSS:    $(if (Test-Path (Join-Path $sl 'sl.interposer.dll')) { 'present' } else { 'not yet (downloaded at first start)' })"
-    Write-Host "GPU:     $(if ($gpuName) { $gpuName } else { 'no NVIDIA card found' })"
+    Write-Host "GPU:     $(if ($gpuName) { $gpuName } else { 'no card found' })"
     Write-Host "FSR 3:   $fsrText"
     Write-Host "built:   $(if (Test-Path $victory) { 'yes' } else { 'no (built at first start)' })"
     Write-Host "HAGS:    $hagsText"
@@ -158,21 +139,10 @@ if (-not $NoBackup) {
     }
 }
 
-# 3. NVIDIA's DLSS and frame generation files, once.
-if (-not (Test-Path (Join-Path $sl 'sl.interposer.dll'))) {
-    Write-Host 'Getting NVIDIA DLSS files (about 70 MB, once) ...'
-    try { & (Join-Path $PSScriptRoot 'get-nvidia-sdks.ps1') }
-    catch { Write-Host "Could not get them ($($_.Exception.Message)): the game runs without DLSS and frame generation." }
-}
-# 3b. AMD's FSR 3 files, once, where frame generation would use them: a card before RTX 40, or FSR 3 chosen
-# in the F1 menu. They are AMD's own, under AMD's licence, and each is checked against the SHA-256 of the
-# copy this fork was tested with (scripts\get-amd-fsr.ps1).
-if ($opts.FrameGen -and $needsFsr -and -not $hasFsr) {
-    if ($fgType -eq 'fsr') {
-        Write-Host "FSR 3 frame generation is chosen: getting AMD's files for it (about 30 MB, once) ..."
-    } else {
-        Write-Host "This card has no DLSS frame generation ($gpuName): getting AMD's FSR 3 files for it (about 30 MB, once) ..."
-    }
+# 3. AMD's FSR 3 files, once, where frame generation uses them. They are AMD's own, under AMD's licence, and
+# each is checked against the SHA-256 of the copy this fork was tested with (scripts\get-amd-fsr.ps1).
+if ($opts.FrameGen -and -not $hasFsr) {
+    Write-Host "Getting AMD's FSR 3 files for frame generation (about 30 MB, once) ..."
     try {
         & (Join-Path $PSScriptRoot 'get-amd-fsr.ps1')
         $hasFsr = Test-Path (Join-Path $fx 'amd_fidelityfx_framegeneration_dx12.dll')
@@ -196,22 +166,19 @@ elseif ($cpus -ge 16) { $more.VICTORY_THIN_THREADS = '12'; $more.VICTORY_UNDER_T
 # Extreme: the landing pool sat full at 8 (x6.1-6.6 of 8 in AnyXboxX's heavy scenes), one more pipeline worker.
 if (($Mode -in @('5', '6')) -and $cpus -ge 24) { $more.VICTORY_LAND_THREADS = '12'; $more.VICTORY_PIPELINE_WORKERS = '4' }
 if ($env:GTA6_NO_TUNE -eq '1') { $more = @{}; Write-Host 'GTA6_NO_TUNE=1: foxhound defaults (no pool or placed-order tuning).' }
-else { Write-Host ("Tuning for {0} logical CPUs: {1}" -f $cpus, (($more.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')) }
+else { Write-Host (("Tuning for {0} logical CPUs: {1}") -f $cpus, (($more.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')) }
 if ($FaceMeshFix) {
     $more.VICTORY_LEAVE_OUT = $HEAT_HAZE_HASH
     Write-Host "Face mesh relocation enabled (kept $FACE_MESH_RELOCATION_HASH; heat haze remains skipped)."
 }
 $opts.More = $more
-# RTX 50 cards do multi frame generation: 4x there (the layer asks the driver and gives no more than it does).
-# GTA6_FRAMEGEN_X=2..6 overrides. RTX 40 stays at 2x, and FSR 3 gives 2x whatever is asked.
+# FSR 3 gives 2x whatever is asked. GTA6_FRAMEGEN_X=2..6 is honoured where the layer can (it gives no more
+# than the card and the SDK's frame generation do, and FSR 3's is 2x).
 $opts.FgType = $fgType
 if ($opts.FrameGen) {
     if ($env:GTA6_FRAMEGEN_X -match '^[2-6]$') { $opts.FrameGenX = [int]$env:GTA6_FRAMEGEN_X }
-    elseif ($gpuName -match 'RTX\s*50\d\d') { $opts.FrameGenX = 4 }
     $fgx = if ($opts.FrameGenX) { $opts.FrameGenX } else { 2 }
-    if ($needsFsr) { $fgx = 2 }
-    $fgKind = if ($needsFsr) { 'AMD FSR 3' } else { 'DLSS' }
-    Write-Host ('GPU: {0}; frame generation: {1} {2}x' -f $gpuName, $fgKind, $fgx)
+    Write-Host ('GPU: {0}; frame generation: AMD FSR 3 {1}x' -f $gpuName, $fgx)
 }
 if ($Mode -in @('5', '6')) {
     # Raise the game to High priority once it is up (the submitting thread is the limit).

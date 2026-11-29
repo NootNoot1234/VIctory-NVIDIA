@@ -43,15 +43,16 @@ const CREATE_UPSCALE: u64 = 0x1_0000;
 const DISPATCH_UPSCALE: u64 = 0x1_0001;
 
 
-/// Preflights the signed PC upscaler on the render device before using its path.
+/// Prepares the host PC FidelityFX upscaler (FSR 4), preflighting the signed
+/// upscaler on the render device before using its path.
+///
+/// Off in this build: FSR 4 is not for the RDNA 2 target
+/// (`victory-gpu/src/target.rs`), and FSR 3.1 — the title's own FidelityFX,
+/// interposed below — is the upscaler here. The module stays for the
+/// switch's history; nothing in this build loads it.
 pub fn init_pc(dir: &std::path::Path) -> bool {
-    match pc::init(dir) {
-        Ok(()) => true,
-        Err(error) => {
-            tracing::warn!(%error, "PC FidelityFX is unavailable; retaining the title renderer");
-            false
-        }
-    }
+    let _ = dir;
+    false
 }
 
 #[repr(C)]
@@ -376,16 +377,16 @@ extern "C" fn ffxDispatch(context: *mut *mut c_void, desc: *mut Header) -> u32 {
         Taken::Dlss => OK,
         Taken::Noted => own(),
         Taken::No(why) if created.clamped => {
-            // The title's FidelityFX on a context made for 1080p at the
-            // output size asked would read past its tables. A plain
+            // The title's FidelityFX on a context made for the shipping sizes
+            // at the output size asked would read past its tables. A plain
             // upscaling (bilinear, `victory_gpu::upscale_fallback`) keeps
             // the picture moving; where even that cannot run, none does and
             // the output keeps the last frame.
             refused(why);
             if victory_gpu::upscale_fallback::upscale(&up) {
-                once!(warn, "FidelityFX: DLSS did not take an upscaling on a context made smaller than asked; a plain (bilinear) one ran");
+                once!(warn, "FidelityFX: the upscaling was refused on a context made smaller than asked; a plain (bilinear) one ran");
             } else {
-                once!(warn, "FidelityFX: DLSS did not take an upscaling on a context made smaller than asked; none ran");
+                once!(warn, "FidelityFX: the upscaling was refused on a context made smaller than asked; none ran");
             }
             OK
         }

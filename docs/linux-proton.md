@@ -158,69 +158,26 @@ check, the tiles' look. A DXC fallback for them is in a pull request of its
 own. Don't install `d3dcompiler_47` with winetricks either: it is too old for
 these shaders.
 
-## DLSS Super Resolution (checked without the title)
+## AMD FidelityFX (FSR 3.1 upscaler and FSR 3 frame generation)
 
-`Get-NVIDIA-DLSS.cmd` and the built-in download run Windows PowerShell, which
-a Proton prefix does not have. `scripts/get-nvidia-dlss.sh` does the same on
-Linux (curl and python3): it fetches NVIDIA's Streamline release from NVIDIA's
-GitHub and puts the eight files and NVIDIA's licences where `victory.exe`
-looks, `%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64` in the prefix.
-With the files there the launcher does not try to download them.
+This build has no DLSS: NVIDIA's Streamline files are neither fetched nor
+loaded. The upscaler is the title's own FidelityFX (FSR 3.1) and frame
+generation is AMD FSR 3. AMD's FidelityFX files are fetched with
+`Get-AMD-FSR.cmd` (Windows PowerShell) or, under a Proton prefix, by hand:
+put `amd_fidelityfx_loader_dx12.dll` and
+`amd_fidelityfx_framegeneration_dx12.dll` (and AMD's licence files) into
+`%LOCALAPPDATA%\victory\amd-fidelityfx` in the prefix, where `victory.exe`
+looks, or name the folder with `VICTORY_FIDELITYFX_DIR`. They come from
+[GPUOpen-LibrariesAndSDKs/FidelityFX-SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK).
 
-```sh
-scripts/get-nvidia-dlss.sh "$HOME/Games/victory-prefix"
-```
-
-Checked on 2026-11-28 with `victory upscaler-check --device`, which runs DLSS
-on stand-in textures and needs no game files:
-
-| | |
-|---|---|
-| System | CachyOS, kernel 7.3.5 |
-| Card and driver | GeForce RTX 3080, NVIDIA 620.73.04 |
-| Build | commit `63b902f`, cross-compiled on Linux with `cargo-xwin` |
-| Proton | Proton Experimental 11.0-20261123b, `umu-launcher`, `PROTON_ENABLE_NVAPI=1` |
-
-- `sl.interposer.dll` passed the signature check (`WinVerifyTrust` under
-  Wine), and Streamline verified its plugins' signatures.
-- `DLSS Super Resolution loaded streamline=2.14.16 ngx=310.9.16`, then `DLSS
-  ran three times on stand-in textures; the device is fine` and `Streamline
-  shut down: ok (0)`.
-- Frame generation was reported as not supported, as it is on an RTX 30 card.
-- Streamline's log showed a memory budget of 0.00 GB under Proton.
-- Streamline still starts the driver's `nvngx_update.exe` (NVIDIA's model
-  updater), though no downloaded plugins are loaded.
-
-Run under `umu-run`, the check's own lines did not reach the terminal;
-`umu-run cmd /c "C:\victory.exe upscaler-check --device > C:\check.txt 2>&1"`
-writes them to a file. `VICTORY_STREAMLINE_DIR` takes the Windows path, for
-example `C:\users\steamuser\AppData\Local\victory\nvidia-sdk\Streamline\bin\x64`.
-
-### MFG Unlocker on an RTX 30 card
-
-`scripts/get-mfg-unlocker.sh` fetches [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker)
-v1.7.2 into the prefix's `%LOCALAPPDATA%\victory\mfg-unlocker`, checked against
-the same SHA-256 values as `get-mfg-unlocker.ps1`. `upscaler-check` does not
-load the mod as `play` does, so for the check it was put beside `victory.exe`
-as `winmm.dll` with `WINEDLLOVERRIDES='winmm=n,b'` (same setup as above,
-2026-11-28):
-
-- Streamline then reported frame generation as supported, loaded it, switched
-  it on and turned Reflex low latency on.
-- No frame was generated: `upscaler-check --device --present` reported
-  `180 presents, 180 with it on, 180 frames shown by it`, and Streamline logged
-  `[sl.dlss_g] NGX create feature failed 0xbad00002` at every present. The
-  mod's own state stayed `route=pending`. The same with `Rtx30FlipMetering=0`.
-
-So on this setup MFG Unlocker does not give frame generation; FSR 3 frame
-generation is the way on RTX 20 and 30 cards. Why NGX refuses the feature
-under Proton was not found.
+The earlier DLSS-on-Proton check this section described (Streamline under Wine,
+`victory upscaler-check --device` on an RTX 3080, 2026-11-28) is kept in the
+history: DLSS is not in this build, so there is nothing to check it with.
 
 ## Not tested
 
-DLSS in the title, frame generation (DLSS or FSR 3), HDR, other cards and
-drivers, MFG Unlocker on RTX 20 cards or in the title, and long play sessions. Whether DLSS
-needs `PROTON_ENABLE_NVAPI=1` was not tried.
+FSR 3 frame generation in the title, HDR, other cards and drivers, and long
+play sessions. (DLSS and MFG Unlocker are not in this build.)
 
 ## Longer runs on an RTX 4090 (2026-11-28)
 

@@ -317,12 +317,11 @@ fn upscaler_mode(
     match (wanted, dlss_available, series_s) {
         (false, _, _) => (None, None),
         (true, true, _) => (Some(asked), None),
-        (true, false, false) => (
-            None,
-            Some(
-                "the title's FidelityFX path is left out: without DLSS the title's own FidelityFX upscales, which takes the Series S sizes only (1920x1080 out), and at this output the title stops at its first upscaling; frame generation and VICTORY_FSR_PATH need DLSS on Series X",
-            ),
-        ),
+        // A PC (not Series S) without DLSS: this build's case. The title's own
+        // FidelityFX is FSR 3.1, and it runs at the asked scale — the path is
+        // kept, not left out. (The Series X console case below is the one that
+        // needed DLSS: the title's FidelityFX took the Series S sizes only.)
+        (true, false, false) => (Some(asked), None),
         (true, false, true) if matches!(asked, Mode::Dlaa | Mode::Quality) => (Some(asked), None),
         (true, false, true) => (
             Some(Mode::Quality),
@@ -379,30 +378,21 @@ pub fn run(
         asked.mode = mode;
     }
     let available = victory_hle::streamline::init(&asked);
-    let pc_fsr = execute
-        && !available.dlss
-        && std::env::var("VICTORY_PC_FSR").as_deref() == Ok("1")
-        && victory_hle::modules::fidelityfx::init_pc(&asked.fidelityfx_dir);
-    let pc_fg4 = pc_fsr && asked.fsr_framegen
-        && victory_hle::streamline::enable_host_fsr4(&asked.fidelityfx_dir);
+    // The host PC upscaler is FSR 4, which is not in this build (one RDNA 2
+    // target): `init_pc` refuses, so no PC upscaler is prepared and the
+    // title's own FidelityFX — FSR 3.1 — is the upscaler.
     // `VICTORY_FSR_PATH=1`: the title's FidelityFX path at VICTORY_DLSS_MODE's
-    // scale with its own FidelityFX upscaling (no Streamline): DLSS's
-    // comparison (Series S only: see `upscaler_mode`).
+    // scale with its own FidelityFX upscaling (no Streamline): the upscaler
+    // of this build. (Series S only: see `upscaler_mode`.)
     let fsr_path = std::env::var_os("VICTORY_FSR_PATH").is_some_and(|v| v == "1");
     // (FSR 3 frame generation reads the upscaling's inputs as DLSS Frame
     // Generation does: the title renders through its FidelityFX path too.)
-    // Series S keeps its established title dimensions. Series X uses the
-    // existing startup scale patch only when the host upscaler passed preflight.
-    let pc_mode = pc_fsr && matches!(console, Console::SeriesX);
     let (upscaler, changed) = upscaler_mode(
-        available.dlss || available.framegen || available.fsr_framegen || pc_mode || fsr_path,
+        available.dlss || available.framegen || available.fsr_framegen || fsr_path,
         available.dlss,
         asked.series_s,
         asked.mode,
     );
-    if pc_fsr {
-        println!("upscaling      PC FidelityFX; experimental FSR 4 frame generation {}", if pc_fg4 { "requested" } else { "off" });
-    }
     if let Some(why) = changed {
         println!("upscaling      {why}");
     }
@@ -1285,8 +1275,9 @@ mod tests {
         assert_eq!(*order.lock().unwrap(), [1, 2]);
     }
 
-    /// Without DLSS the title's own FidelityFX upscales: never at a Series X
-    /// output, and on Series S only from 1280x720 or 1920x1080.
+    /// Without DLSS the title's own FidelityFX upscales: on a PC (this
+    /// build's rig) at the scale asked, and on Series S only from 1280x720
+    /// or 1920x1080.
     #[test]
     fn the_titles_own_upscaler_gets_only_sizes_it_takes() {
         use super::upscaler_mode;
@@ -1300,10 +1291,9 @@ mod tests {
             // DLSS takes the upscalings: the scale asked, on both consoles.
             assert_eq!(upscaler_mode(true, true, false, mode), (Some(mode), None));
             assert_eq!(upscaler_mode(true, true, true, mode), (Some(mode), None));
-            // Series X without DLSS: left out, and said why.
-            let (x, why) = upscaler_mode(true, false, false, mode);
-            assert_eq!(x, None);
-            assert!(why.is_some_and(|w| w.contains("Series X")), "{why:?}");
+            // A PC without DLSS (this build): the title's own FidelityFX (FSR
+            // 3.1) runs at the scale asked.
+            assert_eq!(upscaler_mode(true, false, false, mode), (Some(mode), None));
             // Series S without DLSS: a scene its tables take.
             let (s, why) = upscaler_mode(true, false, true, mode);
             let s = s.expect("patched in on Series S");

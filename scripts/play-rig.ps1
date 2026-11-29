@@ -7,7 +7,7 @@
 #   .\scripts\play-rig.ps1 -Check                      only the checks, the settings and the command it would run
 #   .\scripts\play-rig.ps1 -Summary                    what the newest run's log says (fps, stalls, memory, crash)
 #   .\scripts\play-rig.ps1 -Cores pcores               also keep the title's threads on the fast cores (try A/B)
-#   .\scripts\play-rig.ps1 -NoFrameGen -Dlss dlaa      override what it picked
+#   .\scripts\play-rig.ps1 -NoFrameGen                override what it picked (the upscaler is the title's FSR 3.1; DLSS is not in this build)
 #   .\scripts\play-rig.ps1 -Set VICTORY_X=1            add or override any switch (as often as needed)
 #
 # What it does, in order (docs/rig-launcher.md has the why of each):
@@ -39,6 +39,8 @@ param(
     # layer: the layer's own placement (its threads a frame waits for on the fast cores; the default).
     # pcores: the title's threads too, through the process's default CPU sets (a preference, not a hard mask).
     [ValidateSet('layer', 'pcores')][string]$Cores = 'layer',
+    # DLSS in place of the title's upscaling: kept for compatibility, ignored by this build (DLSS is not in
+    # it; the upscaler is the title's own FSR 3.1). The values are the same as `play --dlss`'s.
     [ValidateSet('auto', 'off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'auto',
     [ValidateSet('auto', '1440', '1080to1440', '4k')][string]$Res = 'auto',
     # Frames shown for each one rendered, 2 to 6 (0: off). Not given: 2 on an RTX 40 or 50 with GPU scheduling on.
@@ -72,12 +74,12 @@ $runsFile = Join-Path $vhome 'rig-runs.csv'
 $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not $Yes
 
 # Commit room the title and the layer need. Measured on an i5-13600K / RTX 4080 / 32 GB PC (2026-11-28, Series X
-# 1440p, DLSS Quality): the run that ended in E_OUTOFMEMORY ("no shared buffer", then "a host command list did not
+# 1440p): the run that ended in E_OUTOFMEMORY ("no shared buffer", then "a host command list did not
 # close") had 3.9 GB of commit left six seconds in, with about 20 GB already taken by other programs; the title
 # and the layer held about 24 GB by then, and more while the world loads.
 $CommitComfortGB = 32
 $CommitTightGB = 26
-# What DLSS frame generation takes of the card's memory (play.rs: "1.5 to 2 GB"), plus a margin.
+# What frame generation (FSR 3) takes of the card's memory (play.rs: "1.5 to 2 GB"), plus a margin.
 $FrameGenVramMB = 2300
 
 Add-Type -TypeDefinition @'
@@ -387,14 +389,12 @@ function Test-Rig($rig, [string]$victoryExe) {
         Write-Host ("         custom size of at least {0:N0} MB, then restart Windows." -f (($wantLimit - $rig.RamGB) * 1024))
     }
 
-    # The card.
-    if (-not $rig.Gpu.Nvidia) {
-        Write-Line 'WARN' "$($rig.Gpu.Name): not an NVIDIA card; DLSS is left off (README: FSR 3 on the Series S profile)"
-    } elseif ($rig.RtxGeneration -ge 40) {
-        if ($rig.Hags) { Write-Line 'OK' ("RTX {0}: DLSS and DLSS frame generation; GPU scheduling is on, as frame generation needs" -f $rig.RtxGeneration) }
-        else { Write-Line 'FIX' 'GPU scheduling is off: DLSS frame generation needs it (Settings > Display > Graphics settings > Hardware-accelerated GPU scheduling, then restart)' }
-    } elseif ($rig.RtxGeneration -ge 20) {
-        Write-Line 'OK' ("RTX {0}: DLSS; frame generation only through FSR 3 or the MFG Unlocker mod (README)" -f $rig.RtxGeneration)
+    # The card. This build has no DLSS: the upscaler is the title's own FSR 3.1 on any card, and frame
+    # generation is AMD FSR 3, which needs hardware-accelerated GPU scheduling and AMD's FidelityFX files.
+    if ($rig.Hags) {
+        Write-Line 'OK' ("$($rig.Gpu.Name): the title's FSR 3.1 upscaler; GPU scheduling is on, as FSR 3 frame generation needs")
+    } else {
+        Write-Line 'FIX' 'GPU scheduling is off: FSR 3 frame generation needs it (Settings > Display > Graphics settings > Hardware-accelerated GPU scheduling, then restart)'
     }
 
     # Windows 10's own Direct3D 12 stops at shader model 6.5; victory.exe offers Microsoft's newer one when it is missing.
@@ -427,7 +427,7 @@ function Test-Rig($rig, [string]$victoryExe) {
 # Settings for this PC
 # ---------------------------------------------------------------------------------------------------------------
 function Get-RigSettings($rig) {
-    $o = [ordered]@{ Console = 'series-x'; Res = '1440'; Dlss = 'quality'; FrameGen = 0; Fps = 1000 }
+    $o = [ordered]@{ Console = 'series-x'; Res = '1440'; Dlss = 'off'; FrameGen = 0; Fps = 1000 }
     $switchSet = [ordered]@{}   # (not $set: names are not case-sensitive, and -Set is the script's parameter)
     $why = New-Object System.Collections.Generic.List[string]
 
@@ -438,19 +438,18 @@ function Get-RigSettings($rig) {
     else { $o.Res = '1080to1440'; $why.Add("res 1080to1440: the monitor has $($rig.Gpu.Height) lines") }
     if ($o.Console -eq 'series-x' -and $o.Res -eq '1440') { $why.Add("Series X at a native 2560x1440: the monitor is $($rig.Gpu.Width)x$($rig.Gpu.Height)") }
 
-    # DLSS: on any RTX card; Quality, as tested. The card is rarely the limit on this layer (the run's log: about
-    # 9 % busy while the CPU side worked), so -Dlss dlaa is the picture to try next.
-    if ($Dlss -ne 'auto') { $o.Dlss = $Dlss }
-    elseif ($rig.Gpu.Nvidia -and $rig.RtxGeneration -ge 20) { $o.Dlss = 'quality' }
-    else { $o.Dlss = 'off'; $why.Add('DLSS off: no RTX card') }
+    # The upscaler: the title's own FSR 3.1 on any card. DLSS is not in this build; -Dlss is accepted and
+    # ignored (the value is recorded in the settings line only).
+    if ($Dlss -ne 'auto') { $why.Add("DLSS '$Dlss' asked, but DLSS is not in this build: the upscaler is the title's FSR 3.1") }
+    else { $why.Add("upscaler FSR 3.1: the title's own FidelityFX (DLSS is not in this build)") }
 
-    # Frame generation: DLSS's on an RTX 40/50 with GPU scheduling on. 2x: what an RTX 40 does, and the least
-    # latency on an RTX 50. The layer is CPU-bound near 30 frames a second, so this is where smoothness comes from.
+    # Frame generation: AMD FSR 3 on any card with GPU scheduling on (2x, what FSR 3 gives). The layer is
+    # CPU-bound near 30 frames a second, so this is where smoothness comes from.
     if ($NoFrameGen) { $o.FrameGen = 0 }
     elseif ($FrameGen -ge 0) { $o.FrameGen = if ($FrameGen -eq 1) { 2 } else { $FrameGen } }
-    elseif ($o.Dlss -ne 'off' -and $rig.RtxGeneration -ge 40 -and $rig.Hags) { $o.FrameGen = 2 }
+    elseif ($rig.Hags) { $o.FrameGen = 2 }
     if ($o.FrameGen -ge 2) {
-        $why.Add(("DLSS frame generation {0}x: RTX {1} with GPU scheduling on; the layer renders near 30 fps, shown {2}" -f $o.FrameGen, $rig.RtxGeneration, $(if ($o.FrameGen -eq 2) { 'near 60' } else { 'more' })))
+        $why.Add(("FSR 3 frame generation {0}x: GPU scheduling on; the layer renders near 30 fps, shown {1}" -f $o.FrameGen, $(if ($o.FrameGen -eq 2) { 'near 60' } else { 'more' })))
         # The launcher keeps a fifth of the card's budget out of the texture pool for frame generation, sized for a
         # 12 GB card. Frame generation itself takes about 2 GB; on a bigger card the rest can hold textures.
         if ($rig.Gpu.VramMB -gt 0) {
@@ -547,7 +546,6 @@ function Get-RunSummary([string]$path) {
         Seconds = if ($first -and $last) { [int]($last - $first).TotalSeconds } else { 0 }
         Console = $switches['VICTORY_MENU_CONSOLE']
         Res = $switches['VICTORY_MENU_RES']
-        Dlss = $switches['VICTORY_MENU_DLSS']
         FrameGen = $switches['VICTORY_MENU_FRAMEGEN']
         Workers = $switches['VICTORY_PIPELINE_WORKERS']
         Room = $switches['VICTORY_TEXTURE_ROOM_PERCENT']
@@ -568,7 +566,7 @@ function Get-RunSummary([string]$path) {
 function Show-RunSummary($s) {
     Write-Host ''
     Write-Host "Run: $($s.Log)" -ForegroundColor Cyan
-    Write-Host ("  settings  {0} {1}, DLSS {2}, frame generation {3}, pipeline workers {4}, texture room {5}" -f $s.Console, $s.Res, $s.Dlss, $(if ($s.FrameGen -and $s.FrameGen -ne '0') { "$($s.FrameGen)x" } else { 'off' }), $(if ($s.Workers) { $s.Workers } else { "layer's" }), $(if ($s.Room) { "$($s.Room) %" } else { "layer's" }))
+    Write-Host ("  settings  {0} {1}, upscaler FSR 3.1, frame generation {2}, pipeline workers {3}, texture room {4}" -f $s.Console, $s.Res, $(if ($s.FrameGen -and $s.FrameGen -ne '0') { "$($s.FrameGen)x" } else { 'off' }), $(if ($s.Workers) { $s.Workers } else { "layer's" }), $(if ($s.Room) { "$($s.Room) %" } else { "layer's" }))
     Write-Host ("  length    {0}:{1:00}, of it {2} s in the game (not menus or loading screens)" -f [math]::Floor($s.Seconds / 60), ($s.Seconds % 60), $s.GameSeconds)
     if ($s.GameSeconds) {
         Write-Host ("  rendered  median {0:N1} fps, slowest 5 % {1:N1} fps, {2} s under 10 fps (pipelines being made or streaming)" -f $s.FpsMedian, $s.FpsLow, $s.Stalls)

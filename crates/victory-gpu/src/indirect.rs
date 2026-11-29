@@ -303,13 +303,10 @@ fn vendor(device: &ID3D12Device) -> Option<u32> {
     }
 }
 
-/// Whether `device` is an AMD card's.
-pub(crate) fn amd(device: &ID3D12Device) -> bool {
-    vendor(device) == Some(0x1002)
-}
-
 /// Whether `device`'s card runs indirect dispatches of more than 65,535
-/// groups in x as asked ([`widest`]): AMD's and NVIDIA's.
+/// groups in x as asked ([`widest`]): AMD's and NVIDIA's. (The card of this
+/// build is AMD's RDNA 2; the check stays, as the target's card is asked
+/// about at run time rather than assumed.)
 fn wide_card(device: &ID3D12Device) -> bool {
     matches!(vendor(device), Some(0x1002 | 0x10de))
 }

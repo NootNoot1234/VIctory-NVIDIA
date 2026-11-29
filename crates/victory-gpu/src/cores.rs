@@ -2,6 +2,11 @@
 //! of cores, and the whole process where it has two sizes of last-level cache
 //! (`VICTORY_CACHE_CORES`). `cpu_sets` and `keep_on_fast_cores` are fxceless/victory-fork's
 //! (`framelog.rs`, commit 0b0074e0, GPL-3.0-or-later, as this).
+//!
+//! The ceiling is the target's 14 physical cores ([`crate::target::PHYSICAL_CORES`]):
+//! this rig has one core class and no Hyper-Threading, so the class-based
+//! selection below finds nothing to choose between, and every worker pool is
+//! capped at the cores instead ([`crate::target::worker_threads`]).
 
 /// The system's processor sets of group 0: each one's id, its efficiency
 /// class (higher is faster), its logical processor and its physical core index.

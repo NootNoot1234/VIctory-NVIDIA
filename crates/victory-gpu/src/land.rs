@@ -52,7 +52,10 @@ fn threads() -> usize {
     static THREADS: OnceLock<usize> = OnceLock::new();
     *THREADS.get_or_init(|| {
         let asked = std::env::var("VICTORY_LAND_THREADS").ok().and_then(|v| v.trim().parse().ok());
-        asked.unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| n.get() / 4).clamp(1, 4)).clamp(1, 16)
+        // A quarter of the target's 14 physical cores ([`crate::target`]):
+        // landing is a burst that follows a fetch, and a quarter of the
+        // cores keeps it from competing with the pipeline and list pools.
+        asked.unwrap_or(crate::target::worker_threads() / 4).clamp(1, crate::target::worker_threads())
     })
 }
 

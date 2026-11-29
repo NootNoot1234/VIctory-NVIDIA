@@ -475,13 +475,9 @@ enum Command {
     /// menu, F3 the stats panel.
     #[cfg(windows)]
     Play(play::Play),
-    /// Fetch NVIDIA's DLSS and frame generation files from NVIDIA's GitHub
-    /// (about 70 MB) to where `play` looks for them.
-    #[cfg(windows)]
-    GetDlss,
     /// Fetch AMD's FSR 3 frame generation files from AMD's GitHub (about
-    /// 30 MB) to where `play` looks for them: frame generation on cards
-    /// without DLSS frame generation.
+    /// 30 MB) to where `play` looks for them: FSR 3 frame generation, the
+    /// frame generation this build has.
     #[cfg(windows)]
     GetFsr,
     /// Fetch Microsoft's newer Direct3D 12 runtime (D3D12Core.dll, about
@@ -490,12 +486,6 @@ enum Command {
     /// does it by itself where it is needed.
     #[cfg(windows)]
     GetD3d12,
-    /// Fetch MFG Unlocker (someone else's mod, github.com/dashdogy/MFG-Unlocker,
-    /// about 5 MB): DLSS frame generation on RTX 20 and 30 cards, which NVIDIA
-    /// does not support. `play` loads it with F1's MFG UNLOCKER on, and fetches
-    /// it by itself then.
-    #[cfg(windows)]
-    GetMfg,
     /// Show the pads the game would read and, live, what each generic HID
     /// pad (a no-name USB pad and the like) sends: its button numbers, for
     /// `VICTORY_PAD_BUTTONS` in `victory-settings.txt`, its sticks and hat,
@@ -630,9 +620,7 @@ fn main() -> Result<()> {
                 play::preload(&ready.exe);
             }
             victory_core::logging::init("info");
-            // F1's MFG UNLOCKER: the mod, before the layer makes its device or loads Streamline.
-            play::load_mfg();
-            // Other mods, each in its own place: after MFG's slot, before the title runs.
+            // Other mods, each in its own place, before the title runs.
             play::load_mods();
             let console = if ready.series_s { Console::SeriesS } else { Console::SeriesX };
             run::run(&ready.exe, Unimplemented::Trap, false, true, console)
@@ -721,13 +709,9 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         Command::Play(_) => unreachable!("handled above"),
         #[cfg(windows)]
-        Command::GetDlss => play::get_dlss(),
-        #[cfg(windows)]
         Command::GetFsr => play::get_fsr(),
         #[cfg(windows)]
         Command::GetD3d12 => play::get_d3d12(),
-        #[cfg(windows)]
-        Command::GetMfg => play::get_mfg(),
         #[cfg(windows)]
         Command::Pads { seconds } => {
             play::pad_settings();
@@ -759,23 +743,6 @@ fn main() -> Result<()> {
             title_args,
         } => {
             victory_hle::runtime::set_title_args(title_args);
-            // MFG Unlocker named by the script launcher (`play-foxhound.ps1 -ForceMfg` sets
-            // VICTORY_MFG_UNLOCKER_DLL), loaded as `play` loads it: before the device and Streamline.
-            // MFG Unlocker when the F1 menu (or victory-settings.txt) turned it on: `victory play`
-            // names the DLL itself in `VICTORY_MFG_UNLOCKER_DLL`, while this path — what
-            // scripts\play-foxhound.ps1 and the Steam program that runs it use — only ever set
-            // `VICTORY_MFG_UNLOCKER=1`, so the mod was on in the settings and never loaded in the
-            // game. Only a start that runs the title loads it (`victory run` without `--execute`
-            // binds the image and stops).
-            // (A DLL the launcher names wins: one MFG Unlocker, not two.)
-            #[cfg(windows)]
-            if execute {
-                if std::env::var_os("VICTORY_MFG_UNLOCKER_DLL").is_some_and(|v| !v.is_empty()) {
-                    play::load_mfg();
-                } else {
-                    play::load_mfg_from_menu();
-                }
-            }
             // The mods folder is every path's, not only play's: a script that runs the
             // title directly loads the same DLLs.
             play::load_mods();

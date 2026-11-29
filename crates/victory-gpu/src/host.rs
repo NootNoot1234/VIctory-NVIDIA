@@ -1412,21 +1412,19 @@ fn create() -> anyhow::Result<Host> {
                 Err(e) => tracing::warn!(error = %e, "the driver's shader cache could not be switched off"),
             }
         }
-        // the widest wave the GPU runs: 32 (NVIDIA) gets console wave64 compute programs whose
-        // cross-lane code stays in 32-lane halves translated for waves of 32
+        // the widest wave the GPU runs: this build's target is RDNA 2, whose
+        // waves are 64 lanes natively ([`crate::target`]). The target's facts
+        // are asked for rather than the device's feature query: RDNA 2 is the
+        // one card here, and the translator is told wave 64 and RDNA on, so
+        // console wave64 compute programs run natively instead of in 32-lane
+        // halves. The query is still made, to say what the device reports.
+        crate::target::apply_host_facts();
         let mut o1 = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
         if device
             .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut o1).cast(), size_of_val(&o1) as u32)
             .is_ok()
         {
-            tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host wave lanes");
-            victory_shader::emit::set_host_max_wave(o1.WaveLaneCountMax);
-            // (RDNA has waves of 32 and 64, the vendor's older cards of 64 alone.)
-            // `VICTORY_HOST_RDNA=1` takes any card for one, to time `VICTORY_RDNA_FLOAT`'s
-            // host-neutral bits (2, the legacy products) elsewhere.
-            let amd = crate::indirect::amd(&device);
-            let forced = std::env::var_os("VICTORY_HOST_RDNA").is_some_and(|v| v == "1");
-            victory_shader::emit::set_host_rdna(forced || amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
+            tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host wave lanes (device)");
         }
         // Every translated shader is SM 6.6: below it each pipeline is refused (E_INVALIDARG),
         // and the title falls over within seconds (Windows 10's own D3D12, 2026-11-27).

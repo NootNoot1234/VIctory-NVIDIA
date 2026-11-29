@@ -1,33 +1,37 @@
 //! NVIDIA DLSS Super Resolution and DLSS Frame Generation through NVIDIA
-//! Streamline, loaded at run time from a folder of the user's; both off by
-//! default.
+//! Streamline, and AMD FSR 3 frame generation through the FidelityFX SDK.
 //!
-//! - `VICTORY_DLSS=1`: the title's FidelityFX upscaling (its `ffxDispatch`,
-//!   served by `victory_hle::modules::fidelityfx`) is done by DLSS instead,
-//!   from the same colour, depth, motion vectors, exposure and reactive mask
-//!   into the same output, at the same place of the title's command list.
-//!   `VICTORY_DLSS_MODE` (dlaa, quality, balanced, performance,
-//!   ultraperformance) is the render scale the app patches the title's
-//!   renderer to; the DLSS mode follows the sizes the title then passes.
-//!   `VICTORY_DLSS_PRESET` (default, j, k, l, m) picks the model.
-//! - `VICTORY_FRAMEGEN=1`: DLSS Frame Generation (2x) on our present. The
-//!   device's direct queue and the swap chain are made through Streamline's
-//!   proxies; every present tags the depth and motion vectors of the last
-//!   upscaling submitted before it, with constants made from it, and sends
-//!   the latency markers Frame Generation needs (Reflex on while it is).
-//!   Needs the line of submissions (`VICTORY_THIN=1` or
-//!   `VICTORY_ASYNC_SUBMIT=1`).
-//! - `VICTORY_STREAMLINE_DIR`: the folder of `sl.interposer.dll`, its plugins
-//!   and NGX's DLLs (default [`DEFAULT_DIR`]).
+//! This build is tuned for one RDNA 2 rig ([`crate::target`]): NVIDIA's
+//! paths are kept in the tree but off at every entry point — `Asked` reads
+//! `VICTORY_DLSS`, `VICTORY_FRAMEGEN` and `VICTORY_STREAMLINE_PRESENT` and
+//! sets them to off, so Streamline is never loaded and DLSS never takes an
+//! upscaling. The upscaler is the title's own FidelityFX — FSR 3.1 — with
+//! FSR 3's frame generation (`VICTORY_FSR_FRAMEGEN=1`) as the option this
+//! module still serves, from AMD's signed DLLs in `VICTORY_FIDELITYFX_DIR`.
 //!
-//! Anything missing (the folder, a signature, a feature on this GPU, the
-//! device hand-over) leaves the title's own upscaling and our plain present
-//! as they were, with a warning in the log.
+//! The switches this module still honours:
 //!
-//! Streamline is used with manual hooking: nothing of D3D12 or DXGI is
-//! hooked globally; only the objects handed to `slUpgradeInterface` are
-//! proxies (the device that makes the direct queue, the factory that makes
-//! the swap chain, and what they make).
+//! - `VICTORY_FSR_FRAMEGEN=1`: FSR 3's frame generation on our present. The
+//!   device's direct queue and the swap chain are made through the
+//!   FidelityFX SDK's frame interpolation; every present is told the depth
+//!   and motion vectors of the last upscaling submitted before it. Needs the
+//!   line of submissions (`VICTORY_THIN=1` or `VICTORY_ASYNC_SUBMIT=1`) and
+//!   the title's FidelityFX path (`VICTORY_FSR_PATH=1`).
+//! - `VICTORY_FIDELITYFX_DIR`: the folder of `amd_fidelityfx_loader_dx12.dll`
+//!   and `amd_fidelityfx_framegeneration_dx12.dll` (default: a `fidelityfx`
+//!   folder beside our exe).
+//! - `VICTORY_DLSS_MODE`, `VICTORY_DLSS_PRESET`, `VICTORY_DLSS_JITTER`,
+//!   `VICTORY_DLSS_MV`, `VICTORY_DLSS_REACTIVE`, `VICTORY_FRAMEGEN_HUDLESS`,
+//!   `VICTORY_STREAMLINE_DIR`, `VICTORY_STREAMLINE_LOG`: read for the mode
+//!   the FSR 3.1 scene is scaled at and for history; DLSS itself is off.
+//!
+//! Anything missing (the folder, a signature, the swap chain) leaves the
+//! title's own upscaling and our plain present as they were, with a warning
+//! in the log.
+//!
+//! Streamline's machinery (the ABI, the probe the `upscaler-check` command
+//! uses) stays in the tree, as the layers around it refer to it; nothing in
+//! this build loads Streamline or dispatches DLSS.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -97,17 +101,25 @@ pub struct Asked {
 
 impl Asked {
     /// The switches; an unknown mode or preset name is an error.
+    ///
+    /// NVIDIA's paths are gone from this build: it is tuned for one RDNA 2
+    /// rig ([`crate::target`]), where DLSS, Streamline and MFG have no files
+    /// and no card. `VICTORY_DLSS`, `VICTORY_FRAMEGEN` and
+    /// `VICTORY_STREAMLINE_PRESENT` are read and then set to off, so a run
+    /// never loads Streamline and DLSS never takes an upscaling. FSR 3.1
+    /// (the title's own FidelityFX, and its frame generation with
+    /// `VICTORY_FSR_FRAMEGEN=1`) is what remains.
     pub fn from_env() -> Result<Self, String> {
         let var = |name: &str| std::env::var(name).ok();
-        let on = |name: &str| var(name).is_some_and(|v| v.trim() == "1");
-        let framegen = on("VICTORY_FRAMEGEN");
         let fsr_framegen = fsr::asked_from_env();
         let mode = match var("VICTORY_DLSS_MODE") {
             Some(name) => Mode::from_name(&name).ok_or_else(|| {
                 format!("VICTORY_DLSS_MODE={name}: not one of dlaa, quality, balanced, performance, ultraperformance")
             })?,
-            // Frame generation alone keeps the scene at the output's size.
-            None if (framegen || fsr_framegen) && !on("VICTORY_DLSS") => Mode::Dlaa,
+            // DLSS and its frame generation are off in this build, so the
+            // scene is upscaled at the mode's own scale (quality), the mode
+            // FSR 3's frame generation keeps the scene at the picture's
+            // size with.
             None => Mode::Quality,
         };
         let preset = match var("VICTORY_DLSS_PRESET") {
@@ -117,8 +129,11 @@ impl Asked {
             None => 0,
         };
         Ok(Asked {
-            dlss: on("VICTORY_DLSS"),
-            framegen,
+            // NVIDIA's paths: read, then off (see above). `framegen` (DLSS
+            // Frame Generation) goes with them; `fsr_framegen` (FSR 3's) is
+            // the frame generation this build keeps.
+            dlss: false,
+            framegen: false,
             mode,
             preset,
             dir: var("VICTORY_STREAMLINE_DIR").map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from),
@@ -127,7 +142,7 @@ impl Asked {
             reactive: var("VICTORY_DLSS_REACTIVE").is_none_or(|v| v.trim() != "0"),
             log_dir: var("VICTORY_STREAMLINE_LOG").filter(|v| !v.trim().is_empty() && v.trim() != "0").map(PathBuf::from),
             hudless: var("VICTORY_FRAMEGEN_HUDLESS").is_none_or(|v| v.trim() != "0"),
-            present_hook: on("VICTORY_STREAMLINE_PRESENT"),
+            present_hook: false,
             fsr_framegen,
             fidelityfx_dir: fsr::dir_from_env(),
             series_s: var("VICTORY_MENU_CONSOLE").is_some_and(|c| c.trim() == "series-s"),
@@ -407,14 +422,6 @@ static CHECK_PRESENT_MISSING: AtomicBool = AtomicBool::new(false);
 /// title's imports are bound. Fails soft: what is not there is logged and
 /// left off.
 ///
-/// FSR 3 frame generation needs DLSS *upscaling*, not just DLSS loaded. DLAA
-/// runs DLSS as anti-aliasing at scale 1.0, so it is not upscaling and leaves
-/// the title on its own FidelityFX path, which breaks at victory-image+0x2219650
-/// (issue #663). Count it as "no DLSS upscaling" for the frame-generation guard.
-fn fsr_needs_dlss(fsr_framegen: bool, mode: Mode, available_dlss: bool) -> bool {
-    fsr_framegen && (!available_dlss || mode == Mode::Dlaa)
-}
-
 pub fn init(asked: &Asked) -> Available {
     let mfg_loaded = mfg_loaded();
     let outcome = if !asked.any() {
@@ -448,21 +455,11 @@ pub fn init(asked: &Asked) -> Available {
     } else {
         outcome.no_dlss_fg.or(Some(NoDlssFg::Card))
     };
-    // FSR 3 frame generation needs DLSS for the upscaling, on either console. On Series X the
-    // title's own FidelityFX takes the Series S sizes only and the title fails without DLSS; on
-    // Series S, with its own FidelityFX upscaler running beside our frame generation, the title
-    // stopped on a check (0x80000003 at +0x2219650) seconds into the start (2026-11-27: muted
-    // runs here, issues #272, #308 and #331; with DLSS on, both consoles ran). Those Series S
-    // starts had the scene at DLAA's scale (frame generation alone keeps it at the picture's
-    // size, #308's logs: `images/upscaler-dlaa`), which stops that title with or without FSR 3:
-    // `Asked::fit_console` keeps Series S at quality.
-    let fsr_needs_dlss = fsr_needs_dlss(asked.fsr_framegen, asked.mode, available.dlss) && !fsr::ml_requested();
-    if fsr_needs_dlss {
-        tracing::warn!(
-            "FSR 3 frame generation stays off: it needs DLSS for the upscaling, which is off, or this card or these files do not give; without it the title stops at the start"
-        );
-    }
-    let fsr_framegen = asked.fsr_framegen && available.dlss && fsr::init(&asked.fidelityfx_dir);
+    // FSR 3 frame generation runs beside the title's own FidelityFX upscaler (FSR 3.1), which is
+    // the upscaler of this build: it needs no DLSS. (DLSS upscaling was the older combination's
+    // requirement; with DLSS gone, the title's FidelityFX path is what FSR 3 frame generation is
+    // built to run with.)
+    let fsr_framegen = asked.fsr_framegen && fsr::init(&asked.fidelityfx_dir);
     let _ = FACTS.set(Facts {
         adapter: default_adapter().map(|a| a.0).unwrap_or_default(),
         no_dlss,
@@ -472,7 +469,6 @@ pub fn init(asked: &Asked) -> Available {
         mfg_loaded,
         fsr_asked: asked.fsr_framegen,
         fsr_loaded: fsr_framegen,
-        fsr_needs_dlss,
     });
     Available { fsr_framegen, ..available }
 }
@@ -500,8 +496,6 @@ struct Facts {
     mfg_loaded: bool,
     fsr_asked: bool,
     fsr_loaded: bool,
-    /// FSR 3 frame generation was asked and stays off: DLSS upscaling is not running.
-    fsr_needs_dlss: bool,
 }
 
 /// Why DLSS upscaling is not running: the notice must not blame a card that
@@ -657,17 +651,7 @@ fn notice_of(f: &Facts, dlss_live: bool, fsr_live: bool) -> Vec<String> {
         } else {
             "FRAME GEN: AMD FSR 3 (CHOSEN IN F1), 2X AT MOST".into()
         });
-        lines.push("FSR 3 FRAME GEN NEEDS DLSS UPSCALING (ON)".into());
-    } else if f.fsr_needs_dlss {
-        lines.push("FRAME GEN OFF: FSR 3 NEEDS DLSS UPSCALING ON".into());
-        lines.push(match f.no_dlss {
-            Some(NoDlss::FilesMissing) => "NVIDIA DLSS FILES NOT FOUND (VICTORY_STREAMLINE_DIR)",
-            Some(NoDlss::DriverOutOfDate) => "NVIDIA DRIVER IS TOO OLD FOR DLSS: UPDATE IT",
-            Some(NoDlss::OsOutOfDate) => "WINDOWS VERSION IS TOO OLD FOR DLSS",
-            Some(NoDlss::Card) => "THIS CARD HAS NO DLSS UPSCALING",
-            Some(NoDlss::Other(_)) => "DLSS UPSCALING DID NOT START (SEE THE LOG)",
-            _ => "DLSS UPSCALING IS OFF: TURN IT ON IN F1 > DLSS",
-        }.into());
+        lines.push("FSR 3 FRAME GEN RUNS BESIDE THE TITLE'S FSR 3.1 UPSCALER".into());
     } else if f.fsr_asked && !f.fsr_loaded {
         lines.push("FRAME GEN OFF: AMD FSR 3 FILES NOT FOUND".into());
         lines.push("(AMD FIDELITYFX DLLS, VICTORY_FIDELITYFX_DIR)".into());
@@ -1174,14 +1158,23 @@ fn load(path: &Path) -> Result<Sl, String> {
 
 /// Whether the title's FidelityFX calls are to be served (DLSS or frame
 /// generation is on): `victory_hle` then puts its own in front of them.
+///
+/// FSR 4 (the host PC upscaler, `VICTORY_PC_FSR`) is not in this build: it
+/// is not for RDNA 2, and [`crate::target`]'s GPU is RDNA 2 alone, so the
+/// FidelityFX SDK's frame-generation model 4 path is off at the door.
 pub fn fsr4_requested() -> bool {
-    fsr::ml_requested()
+    false
 }
 
 /// Prepares the AMD presentation path after the host FidelityFX upscaler
 /// has been validated on the selected device.
+///
+/// Off, as [`fsr4_requested`]: the host PC upscaler is FSR 4, which this
+/// build does not carry. FSR 3.1 (the title's own FidelityFX, interposed by
+/// `victory_hle`) is the upscaler here.
 pub fn enable_host_fsr4(dir: &Path) -> bool {
-    fsr::ml_requested() && fsr::init(dir)
+    let _ = dir;
+    false
 }
 
 pub fn serving() -> bool {
@@ -1454,16 +1447,15 @@ fn frame_token(sl: &Sl, index: u32) -> Option<*mut abi::FrameToken> {
 /// its inputs are noted there for the present); the title's own runs
 /// otherwise.
 pub fn upscale(up: &Upscale) -> Taken {
-    // DLSS given up: the title's own upscaling alone, as in a start without NVIDIA's files.
-    // Nothing is noted for frame generation (turned off with it, `ngx_evaluate_failed`): the
-    // title's FidelityFX beside our frame generation stops the title on a check (+0x2219650).
-    if DLSS_GIVEN_UP.load(Relaxed) {
-        return Taken::No("the driver refused DLSS's upscalings (DLSS and frame generation are off for the run)");
-    }
     let plan = PLAN.get();
     let dlss = plan.is_some_and(|p| p.dlss) && DLSS_READY.load(Acquire);
     // (FSR 3 frame generation reads the same inputs at the present.)
     let framegen = plan.is_some_and(|p| p.framegen) && FG_READY.load(Acquire) || fsr::noting();
+    // DLSS given up: the title's own upscaling (FSR 3.1) runs. FSR 3 frame generation still notes
+    // the inputs at the present — it runs beside the title's FidelityFX, not beside DLSS.
+    if DLSS_GIVEN_UP.load(Relaxed) && !framegen {
+        return Taken::No("the driver refused DLSS's upscalings (DLSS is off for the run; frame generation is not active)");
+    }
     if !dlss && !framegen {
         return Taken::No(if plan.is_none() {
             "Streamline is not loaded"
@@ -3566,7 +3558,7 @@ mod card_tests {
 
 #[cfg(test)]
 mod failing_tests {
-    use super::{Mode, OUT_OF_VRAM, abi, dlss_failing, evaluated, fsr_needs_dlss, most_generated, past_budget, state_read};
+    use super::{OUT_OF_VRAM, abi, dlss_failing, evaluated, most_generated, past_budget, state_read};
 
     #[test]
     fn an_upscaling_with_the_card_past_its_budget_is_recorded() {
@@ -3609,19 +3601,6 @@ mod failing_tests {
         assert!(!dlss_failing(89, 89));
         assert!(!dlss_failing(120, 1000));
         assert!(!dlss_failing(500, 600));
-    }
-
-    #[test]
-    fn fsr_framegen_needs_dlss_upscaling_not_dlaa() {
-        // #663: DLAA is anti-aliasing at scale 1.0, not upscaling, so FSR 3
-        // frame generation must stay off even though DLSS itself loaded.
-        assert!(fsr_needs_dlss(true, Mode::Dlaa, true));
-        assert!(fsr_needs_dlss(true, Mode::Dlaa, false));
-        // Real upscaling modes with DLSS loaded are fine.
-        assert!(!fsr_needs_dlss(true, Mode::Quality, true));
-        // Without the request, or with DLSS truly absent, the old rule holds.
-        assert!(!fsr_needs_dlss(false, Mode::Dlaa, true));
-        assert!(fsr_needs_dlss(true, Mode::Quality, false));
     }
 }
 

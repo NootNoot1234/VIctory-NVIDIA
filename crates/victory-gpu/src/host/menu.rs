@@ -19,8 +19,9 @@
 //! start) and takes effect at the next start; "SAVE AND RESTART" starts the
 //! launcher again (`VICTORY_MENU_PLAY`, with `VICTORY_MENU_ARGS`) and ends
 //! this run. The `VICTORY_MENU_...` settings are the launcher's own choices
-//! (DLSS mode, frame generation, frame rate, console, picture size), which it
-//! turns into the layer's switches; the others are the switches themselves.
+//! (the FSR 3.1 upscaler, frame generation, frame rate, console, picture
+//! size), which it turns into the layer's switches; the others are the
+//! switches themselves.
 //!
 //! In every build, as the stats panel is. Drawn as
 //! that panel is: white text on a black box, copied onto the swap chain's
@@ -111,27 +112,14 @@ fn shown_name(name: &str) -> String {
         .collect()
 }
 
-/// The setting that turns MFG Unlocker on, and what is said of it while it is picked.
-const MFG: &str = "VICTORY_MFG_UNLOCKER";
-/// The setting that forces 3x DLSS frame generation on an RTX 40 card through MFG Unlocker, and
-/// what is said of it while it is picked.
-const FORCE_MFG: &str = "VICTORY_FORCE_MFG_RTX40";
-const ABOUT_FORCE_MFG: [&str; 3] = [
-    "RTX 40: 3X DLSS FRAME GEN THROUGH MFG UNLOCKER (A MOD).",
-    "NO FLIP METERING ON RTX 40: PACING IS LESS EVEN THAN 2X.",
-    "IF THE CARD GIVES FEWER, 2X STAYS. APPLIES AT NEXT START.",
-];
-const ABOUT_MFG: [&str; 3] = [
-    "A MOD, NOT OURS: DLSS FRAME GEN ON RTX 20 AND 30 CARDS.",
-    "ON: DOWNLOADED FROM ITS GITHUB, RUN WITH DLSS FRAME GEN.",
-    "NVIDIA DOES NOT SUPPORT IT. IF THE GAME FAILS, TURN IT OFF.",
-];
-/// The DLSS setting, and what is said while it is picked on in a start without NVIDIA's files.
-const DLSS: &str = "VICTORY_MENU_DLSS";
-const ABOUT_NO_DLSS: [&str; 3] = [
-    "NVIDIA DLSS FILES MISSING (ABOUT 70 MB FROM NVIDIA).",
-    "IN VICTORY PLAY, SAVE AND RESTART NOW TO DOWNLOAD.",
-    "FOR THE SCRIPT LAUNCHER, RUN GET-NVIDIA-DLSS.CMD.",
+/// The setting that turns the title's FidelityFX path on: FSR 3.1, the
+/// upscaler of this build (one RDNA 2 target, `crate::target`). DLSS, MFG
+/// Unlocker and FSR 4 are not in it.
+const FSR_PATH: &str = "VICTORY_FSR_PATH";
+const ABOUT_FSR_PATH: [&str; 3] = [
+    "FSR 3.1 (THE TITLE'S OWN FIDELITYFX): THE GAME DRAWS A SMALLER",
+    "PICTURE AND FSR UPSCALES IT. ON IS THE UPSCALER OF THIS BUILD;",
+    "OFF: THE PICTURE AS THE GAME DRAWS IT. NEEDS NO FILES.",
 ];
 /// Frame generation that this run did not start with: it is made ready only at a start with it
 /// on (a start with it ready but off held some PCs at 14 fps, #515, #574), so turning it on takes
@@ -146,16 +134,10 @@ const FRAMEGEN: &str = "VICTORY_MENU_FRAMEGEN";
 const CONSOLE: &str = "VICTORY_MENU_CONSOLE";
 const X_RES: &str = "VICTORY_MENU_RES";
 const S_RES: &str = "VICTORY_MENU_S_RES";
-/// The Series S scene sizes and the DLSS mode of each (the picture is 1920x1080). Only DLSS
-/// changes it: the title's own FidelityFX path from 540 stopped it at the start (0xc0000094,
-/// a division by zero in the title, 2026-11-28), so with DLSS off the scene stays at 720.
-/// No 1080 and no DLAA: with its scene at 1920x1080 the Series S title stops during the boot
-/// screens (`streamline::Mode::on_console`, #707, #710).
-const S_MODES: [(&str, &str); 4] = [("720", "quality"), ("626", "balanced"), ("540", "performance"), ("360", "ultraperformance")];
 const ABOUT_S_RES: [&str; 3] = [
     "THE SIZE THE GAME RENDERS AT. THE PICTURE IS 1920X1080.",
-    "OTHER THAN 720 NEEDS DLSS: 720 QUALITY, 626 BALANCED, 540",
-    "PERFORMANCE, 360 ULTRA PERF. NO DLAA: IT STOPS THE GAME.",
+    "WITHOUT DLSS (THIS BUILD HAS NONE) 720 IS THE GAME'S OWN;",
+    "THE OTHERS ARE THE TITLE'S FIDELITYFX SCALES. NO DLAA.",
 ];
 /// The note after the first Enter on it: the second one does it.
 const CONFIRM_PRELOAD: &str = "ENTER AGAIN: SAVE, CLOSE THE GAME AND PRELOAD";
@@ -231,16 +213,14 @@ const ITEMS: &[Item] = &[
     // At the top: what holds the frame rate back, and what helps (panel.rs, `Advisor`; F2).
     Item { var: "VICTORY_ADVISOR", label: "WHAT LIMITS FPS (F2)", values: &[("0", "OFF"), ("1", "ON")], live: true },
     // The launcher's own choices.
-    Item { var: "VICTORY_MENU_DLSS", label: "DLSS", values: &[("quality", "QUALITY"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE"), ("ultraperformance", "ULTRA PERFORMANCE"), ("dlaa", "DLAA (NATIVE)"), ("off", "OFF")], live: false },
+    Item { var: FSR_PATH, label: "FSR 3.1 UPSCALER", values: ON_UNSET, live: false },
     Item { var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")], live: false },
-    // DLSS Frame Generation where it runs (RTX 40 and later), else AMD's FSR 3 (2X only).
-    Item { var: "VICTORY_MENU_FG_TYPE", label: "FRAME GEN TYPE", values: &[("auto", "AUTO"), ("dlss", "DLSS"), ("fsr", "FSR 3 (OLDER CARDS)"), ("fsr4", "FSR 4 (EXPERIMENTAL)")], live: false },
+    // The frame generation of this build: AMD FSR 3 (auto and fsr are both it;
+    // DLSS frame generation and FSR 4 are not in the build).
+    Item { var: "VICTORY_MENU_FG_TYPE", label: "FRAME GEN TYPE", values: &[("auto", "AUTO"), ("fsr", "FSR 3")], live: false },
     // Frame generation paused while the title works a Bink movie. In the world it does that
     // about every frame, so ON leaves frame generation off for the whole game (streamline.rs).
     Item { var: "VICTORY_MOVIE_GATE", label: "FRAME GEN PAUSED IN MOVIES", values: UNSET_ON, live: false },
-    // Someone else's mod (apps\victory\src\play.rs): downloaded at the next start, then loaded.
-    Item { var: MFG, label: "MFG UNLOCKER (MOD, RTX 20/30)", values: UNSET_ON, live: false },
-    Item { var: FORCE_MFG, label: "FORCE 3X ON RTX 40 (MOD)", values: UNSET_ON, live: false },
     Item { var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: false },
     Item { var: "VICTORY_FPS_LINE", label: "FPS AT THE TOP", values: &[("1", "ON"), ("0", "OFF")], live: true },
     Item { var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("0", "OFF"), ("1", "ON")], live: true },
@@ -259,10 +239,6 @@ const ITEMS: &[Item] = &[
     // In place of SERIES X PICTURE when CONSOLE is Series S.
     Item { var: S_RES, label: "SERIES S PICTURE", values: &[("720", "1280X720 (THE GAME)"), ("626", "1113X626"), ("540", "960X540"), ("360", "640X360 (FASTEST)")], live: false },
     // The layer's switches.
-    // AUTO = what NVIDIA's own override recommends per the mode the picture
-    // is actually upscaled at (M for performance, L for ultra performance,
-    // K for the rest); DEFAULT is the model the game ships with.
-    Item { var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT"), ("auto", "AUTO (BY MODE)"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")], live: false },
     Item { var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1"), ("0.5", "0.5"), ("", "OFF")], live: false },
     Item { var: "VICTORY_SHADOW_LIFT", label: "GRAY SHADOW LIFT", values: &[("0", "0% (OFF)"), ("0.03", "10%"), ("0.06", "20%"), ("0.09", "30%"), ("0.12", "40%"), ("0.15", "50%"), ("0.18", "60%"), ("0.21", "70%"), ("0.24", "80%"), ("0.27", "90%"), ("0.3", "100% (MAX)")], live: true },
     Item { var: "VICTORY_PROBE_NEUTRAL", label: "NEUTRAL PROBE LIGHT", values: &[("0.3", "ON"), ("0", "OFF")], live: false },
@@ -294,9 +270,8 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("", "1 (OFF)")], live: false },
     Item { var: "VICTORY_ASYNC_SUBMIT", label: "ASYNC SUBMIT (FRAME GEN WITHOUT THIN)", values: UNSET_ON, live: false },
 ];
-/// What the highlighted line does, in the three lines under the list (the more particular
-/// notes, such as [`ABOUT_NO_DLSS`], go first). Every setting has one
-/// (`every_line_says_what_it_does`).
+/// What the highlighted line does, in the three lines under the list. Every
+/// setting has one (`every_line_says_what_it_does`).
 fn about_item(var: &str) -> [&'static str; 3] {
     match var {
         "VICTORY_ADVISOR" => [
@@ -304,20 +279,16 @@ fn about_item(var: &str) -> [&'static str; 3] {
             "(THE CARD, THE CPU, SHADERS STILL BEING MADE) AND WHAT",
             "MAY HELP. F2 TURNS IT ON OR OFF WHILE YOU PLAY.",
         ],
-        DLSS => [
-            "NVIDIA DLSS: THE GAME DRAWS A SMALLER PICTURE AND DLSS",
-            "UPSCALES IT. QUALITY LOOKS BEST, PERFORMANCE IS FASTER.",
-            "NEEDS AN RTX CARD. OFF: THE PICTURE AS THE GAME DRAWS IT.",
-        ],
+        FSR_PATH => ABOUT_FSR_PATH,
         FRAMEGEN => [
             "ADDS FRAMES MADE BETWEEN THE GAME FRAMES: SMOOTHER",
             "MOTION, A LITTLE MORE DELAY ON YOUR INPUT. 2X SHOWS TWICE",
-            "THE FRAMES. 3X AND MORE NEED AN RTX 50 CARD (OR A MOD).",
+            "THE FRAMES. NEEDS FSR 3'S FILES (VICTORY_FIDELITYFX_DIR).",
         ],
         "VICTORY_MENU_FG_TYPE" => [
-            "WHICH FRAME GENERATION: DLSS ON RTX 40 AND LATER, OR",
-            "AMD FSR 3 ON OLDER CARDS (2X ONLY). AUTO PICKS THE ONE",
-            "YOUR CARD RUNS.",
+            "WHICH FRAME GENERATION: AMD FSR 3, THE ONE THIS BUILD HAS.",
+            "AUTO AND FSR ARE BOTH IT. DLSS AND FSR 4 ARE NOT IN THE",
+            "BUILD (ONE RDNA 2 TARGET).",
         ],
         "VICTORY_MOVIE_GATE" => [
             "ON: FRAME GENERATION PAUSES WHILE THE GAME PLAYS A MOVIE.",
@@ -390,11 +361,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
             "",
         ],
         S_RES => ABOUT_S_RES,
-        "VICTORY_DLSS_PRESET" => [
-            "THE DLSS MODEL THAT UPSCALES. DEFAULT: THE ONE THE GAME",
-            "SHIPS WITH. AUTO: WHAT NVIDIA ADVISES FOR THE DLSS MODE.",
-            "OR PICK ONE YOURSELF.",
-        ],
         "VICTORY_AMBIENT" => [
             "LIGHT FOR PLACES THE GAME LIGHTS WITH ITS RAY TRACING,",
             "MADE WITHOUT IT. HIGHER IS BRIGHTER IN SHADE.",
@@ -505,8 +471,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
             "ORDER. LETS FRAME GENERATION RUN WITH THIN LISTS OFF.",
             "",
         ],
-        MFG => ABOUT_MFG,
-        FORCE_MFG => ABOUT_FORCE_MFG,
         "VICTORY_SHADOW_LIFT" => ABOUT_SHADOW_LIFT,
         _ => [""; 3],
     }
@@ -970,10 +934,6 @@ impl Menu {
     }
 
     fn lines(&self) -> Vec<String> {
-        self.lines_with_streamline(std::env::var_os("VICTORY_STREAMLINE_DIR").is_some())
-    }
-
-    fn lines_with_streamline(&self, streamline_configured: bool) -> Vec<String> {
         if self.picking {
             return self.pick_lines();
         }
@@ -1015,19 +975,10 @@ impl Menu {
             ABOUT_EXPORT
         } else if self.at == ITEMS.len() + IMPORT {
             ABOUT_IMPORT
-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == MFG) {
-            ABOUT_MFG
         } else if ITEMS.get(self.at).is_some_and(|i| i.var == S_RES) {
             ABOUT_S_RES
-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == FORCE_MFG) {
-            ABOUT_FORCE_MFG
         } else if ITEMS.get(self.at).is_some_and(|i| i.var == "VICTORY_SHADOW_LIFT") {
             ABOUT_SHADOW_LIFT
-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == DLSS)
-            && !matches!(self.values[self.at].as_str(), "" | "off")
-            && !streamline_configured
-        {
-            ABOUT_NO_DLSS
         } else if ITEMS.get(self.at).is_some_and(|i| i.var == FRAMEGEN && !live(i))
             && !matches!(self.values[self.at].as_str(), "" | "0")
         {
@@ -1120,11 +1071,7 @@ impl Menu {
         let item = &ITEMS[i];
         let n = item.values().len() as isize;
         let now = index_of(item, &self.values[i]).map_or(-1, |x| x as isize);
-        let mut next = if now < 0 { if step > 0 { 0 } else { n - 1 } } else { (now + step).rem_euclid(n) };
-        // No DLAA on Series S (`S_MODES`): the DLSS line goes past it.
-        if item.var == DLSS && item.values()[next as usize].0 == "dlaa" && self.value(CONSOLE) == "series-s" {
-            next = (next + step.signum()).rem_euclid(n);
-        }
+        let next = if now < 0 { if step > 0 { 0 } else { n - 1 } } else { (now + step).rem_euclid(n) };
         self.values[i] = item.values()[next as usize].0.to_owned();
         if live(item) {
             self.apply_live(i);
@@ -1132,34 +1079,6 @@ impl Menu {
         self.note.clear();
         if item.var == FRAMEGEN && !live(item) && !matches!(self.values[i].as_str(), "" | "0") {
             "RESTART REQUIRED TO ENABLE FRAME GENERATION".clone_into(&mut self.note);
-        }
-        self.match_series_s(item.var);
-    }
-
-    /// On Series S the scene's size and DLSS's mode are one choice: a change of either
-    /// (`changed`) sets the other. DLSS off is the game's 720, and 720 picked leaves it off.
-    fn match_series_s(&mut self, changed: &str) {
-        let (Some(dlss), Some(res)) = (ITEMS.iter().position(|i| i.var == DLSS), ITEMS.iter().position(|i| i.var == S_RES)) else {
-            return;
-        };
-        if self.value(CONSOLE) != "series-s" {
-            return;
-        }
-        // DLAA, picked on Series X before the console changed: the game's 720 at quality.
-        if self.values[dlss] == "dlaa" {
-            "quality".clone_into(&mut self.values[dlss]);
-            "720".clone_into(&mut self.values[res]);
-            return;
-        }
-        let off = matches!(self.values[dlss].as_str(), "" | "off");
-        if changed == DLSS {
-            let size = S_MODES.iter().find(|(_, m)| *m == self.values[dlss]).map_or("720", |(s, _)| *s);
-            size.clone_into(&mut self.values[res]);
-        } else if changed == S_RES
-            && !(off && self.values[res] == "720")
-            && let Some((_, mode)) = S_MODES.iter().find(|(s, _)| *s == self.values[res])
-        {
-            (*mode).clone_into(&mut self.values[dlss]);
         }
     }
 
@@ -1950,20 +1869,20 @@ mod tests {
         }
         let mut menu = Menu { values: ITEMS.iter().map(|_| String::new()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, painted: None, buffers: None, failed: false, imports: Vec::new(), import_at: 0, picking: false, binds: None };
         menu.started = menu.values.clone();
-        let dlss = ITEMS.iter().position(|i| i.var == "VICTORY_MENU_DLSS").expect("in the menu");
-        menu.change_and_save(dlss, 1);
+        let fsr = ITEMS.iter().position(|i| i.var == FSR_PATH).expect("in the menu");
+        menu.change_and_save(fsr, 1);
         let text = std::fs::read_to_string(home.join("victory-settings.txt")).expect("saved without a save line");
-        assert!(text.contains("VICTORY_MENU_DLSS=quality"), "{text}");
+        assert!(text.contains("VICTORY_FSR_PATH=1"), "{text}");
         assert_eq!(menu.note, "SAVED. APPLIES WHEN VICTORY.EXE STARTS THE GAME");
-        // A later start may have no NVIDIA files. An unrelated F1 edit must merge with
-        // the settings on disk, even if that launcher showed DLSS as off.
-        menu.values[dlss] = "off".to_owned();
+        // A later start may have the upscaler off. An unrelated F1 edit must
+        // merge with the settings on disk, even if that launcher showed it off.
+        menu.values[fsr] = "".to_owned();
         let fps = ITEMS.iter().position(|i| i.var == "VICTORY_MENU_FPS").expect("in the menu");
         menu.values[fps] = "120".to_owned();
         menu.started = menu.values.clone();
         menu.change_and_save(fps, 1);
         let text = std::fs::read_to_string(home.join("victory-settings.txt")).unwrap();
-        assert!(text.lines().any(|line| line == "VICTORY_MENU_DLSS=quality"));
+        assert!(text.lines().any(|line| line == "VICTORY_FSR_PATH=1"));
         assert!(text.lines().any(|line| line == "VICTORY_MENU_FPS=60"));
 
         // Every note fits the box and has its letters.
@@ -2002,7 +1921,7 @@ mod tests {
                 let n = lines.len();
                 assert!(lines[n - 2].starts_with("* = CHANGED") || lines[n - 2] == note, "{}", lines[n - 2]);
                 assert_eq!(lines[n - 1], REPO);
-                // What a preload costs, and what MFG Unlocker is, is said while it is picked, and only then.
+                // What a preload costs is said while it is picked, and only then.
                 let about = &lines[n - 5..n - 2];
                 if at == ITEMS.len() + PRELOAD {
                     assert_eq!(about, ABOUT_PRELOAD);
@@ -2012,17 +1931,13 @@ mod tests {
                     assert_eq!(about, ABOUT_EXPORT);
                 } else if at == ITEMS.len() + IMPORT {
                     assert_eq!(about, ABOUT_IMPORT);
-                } else if at < ITEMS.len() && ITEMS[at].var == MFG {
-                    assert_eq!(about, ABOUT_MFG);
                 } else if at < ITEMS.len() && ITEMS[at].var == S_RES {
                     assert_eq!(about, ABOUT_S_RES);
-                } else if at < ITEMS.len() && ITEMS[at].var == FORCE_MFG {
-                    assert_eq!(about, ABOUT_FORCE_MFG);
                 } else if at < ITEMS.len() && ITEMS[at].var == "VICTORY_SHADOW_LIFT" {
                     assert_eq!(about, ABOUT_SHADOW_LIFT);
                 } else if at < ITEMS.len() {
-                    // DLSS and FRAME GENERATION may show their own notes instead.
-                    if !matches!(ITEMS[at].var, DLSS | FRAMEGEN) {
+                    // FRAME GENERATION may show its own note instead.
+                    if ITEMS[at].var != FRAMEGEN {
                         assert_eq!(about, about_item(ITEMS[at].var));
                     }
                 } else if at == ITEMS.len() {
@@ -2047,29 +1962,17 @@ mod tests {
             assert!(line.len() <= COLUMNS as usize, "{line}");
             assert!(line.bytes().all(|c| glyph(c) != glyph(b'#')), "{line}");
         }
-        assert!(ABOUT_MFG.iter().all(|l| l.len() <= COLUMNS as usize));
-        assert!(ABOUT_FORCE_MFG.iter().all(|l| l.len() <= COLUMNS as usize && l.bytes().all(|c| glyph(c) != glyph(b'#'))));
-        for line in ABOUT_NO_DLSS {
+        for line in ABOUT_FSR_PATH {
             assert!(line.len() <= COLUMNS as usize && line.bytes().all(|c| glyph(c) != glyph(b'#')), "{line}");
         }
-        // DLSS download instructions must not depend on the test process environment.
-        let dlss = ITEMS.iter().position(|i| i.var == DLSS).expect("in the menu");
-        menu.at = dlss;
-        menu.values[dlss] = "quality".to_owned();
-
-        let lines = menu.lines_with_streamline(false);
-        assert_eq!(&lines[lines.len() - 5..lines.len() - 2], ABOUT_NO_DLSS);
-
-        // With the files there, or with DLSS off: what DLSS is.
-        let lines = menu.lines_with_streamline(true);
-        assert_eq!(&lines[lines.len() - 5..lines.len() - 2], about_item(DLSS));
-
-        menu.values[dlss] = "off".to_owned();
-        for configured in [false, true] {
-            let lines = menu.lines_with_streamline(configured);
-            assert_eq!(&lines[lines.len() - 5..lines.len() - 2], about_item(DLSS));
-        }
-        assert_eq!(ITEMS.iter().filter(|i| i.var == MFG).count(), 1);
+        // The upscaler's note is what the item says, whatever was picked.
+        let fsr = ITEMS.iter().position(|i| i.var == FSR_PATH).expect("in the menu");
+        menu.at = fsr;
+        menu.values[fsr] = "1".to_owned();
+        let lines = menu.lines();
+        assert_eq!(&lines[lines.len() - 5..lines.len() - 2], ABOUT_FSR_PATH);
+        menu.values[fsr] = "".to_owned();
+        assert_eq!(&menu.lines()[menu.lines().len() - 5..menu.lines().len() - 2], ABOUT_FSR_PATH);
         // Frame generation turned on in a run started without it (no Streamline in tests): a
         // restart is required, and the menu says so; OFF needs no word.
         for line in ABOUT_FRAMEGEN_RESTART {
@@ -2094,7 +1997,7 @@ mod tests {
         let mut menu = Menu { values: ITEMS.iter().map(|_| String::new()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, painted: None, buffers: None, failed: false, imports: Vec::new(), import_at: 0, picking: false, binds: None };
         menu.started = menu.values.clone();
         let at = |var: &str| ITEMS.iter().position(|i| i.var == var).expect("in the menu");
-        let (console, x, s, dlss) = (at(CONSOLE), at(X_RES), at(S_RES), at(DLSS));
+        let (console, x, s) = (at(CONSOLE), at(X_RES), at(S_RES));
         let shown = |menu: &Menu, label: &str| menu.lines().iter().any(|l| l.contains(label));
         "series-x".clone_into(&mut menu.values[console]);
         assert!(shown(&menu, "SERIES X PICTURE") && !shown(&menu, "SERIES S PICTURE"));
@@ -2106,39 +2009,20 @@ mod tests {
         assert!(shown(&menu, "SERIES S PICTURE") && !shown(&menu, "SERIES X PICTURE"));
         assert_eq!(menu.step(1), s);
         assert_eq!(menu.step(-1), console - 1);
-        // the size and DLSS's mode follow each other on Series S
-        "quality".clone_into(&mut menu.values[dlss]);
+        // the scene's size is its own choice now (no DLSS to match it to)
         "720".clone_into(&mut menu.values[s]);
         menu.change(s, 1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("626", "balanced"));
+        assert_eq!(menu.values[s], "626");
         menu.change(s, 1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("540", "performance"));
-        menu.change(dlss, -2);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("720", "quality"));
-        // DLSS off is 720, and 720 leaves it off; another size turns DLSS on at its mode
-        menu.change(dlss, -1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("720", "off"));
-        menu.change(s, -1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("360", "ultraperformance"));
-        // no DLAA on Series S: no 1080, and the DLSS line goes past DLAA both ways
+        assert_eq!(menu.values[s], "540");
+        menu.change(s, -2);
+        assert_eq!(menu.values[s], "720");
+        // no 1080: with its scene at 1920x1080 the Series S title stops during the boot screens
         assert!(ITEMS[s].values.iter().all(|(v, _)| *v != "1080"));
-        menu.change(dlss, 1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("720", "off"));
-        menu.change(dlss, -1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("360", "ultraperformance"));
-        // Series X keeps DLAA; picked there, it is 720 at quality once the console is Series S
-        "series-x".clone_into(&mut menu.values[console]);
-        menu.change(dlss, 1);
-        assert_eq!(menu.values[dlss], "dlaa");
-        menu.change(console, 1);
-        assert_eq!(menu.values[console], "series-s");
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("720", "quality"));
-        "off".clone_into(&mut menu.values[dlss]);
-        "626".clone_into(&mut menu.values[s]);
+        menu.change(s, 1);
+        assert_eq!(menu.values[s], "626");
         menu.change(s, -1);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("720", "off"));
-        menu.change(s, 2);
-        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("540", "performance"));
+        assert_eq!(menu.values[s], "720");
         menu.at = s;
         assert_eq!(&menu.lines()[menu.lines().len() - 5..menu.lines().len() - 2], ABOUT_S_RES);
         for line in ABOUT_S_RES {
