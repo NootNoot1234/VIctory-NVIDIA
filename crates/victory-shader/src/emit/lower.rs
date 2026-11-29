@@ -11285,7 +11285,7 @@ impl<'a> Lower<'a> {
                 let ff = self.s.m.i32(0xFFFF);
                 let lo = self.s.m.bin(c, Bin::And, a, ff);
                 let hi = self.s.m.bin(c, Bin::Shl, self.s.m.bin(c, Bin::And, b, ff), k16);
-                int(self, self.s.m.bin(c, Bin::Or, lo, hi))
+                self.s.m.bin(c, Bin::Or, lo, hi)
             }
             _ => return Err(name),
         })
