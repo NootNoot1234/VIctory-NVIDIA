@@ -150,6 +150,9 @@ pub mod streamline;
 pub mod upscale_fallback;
 mod switch;
 mod hot;
+/// The one hardware target this build is tuned for (facts, worker cap,
+/// cache-line alignment): see [`crate::target`].
+pub mod target;
 // Also in builds with the `ab` feature alone (A/B in a release build).
 #[cfg(all(windows, any(feature = "diagnostics", feature = "ab")))]
 mod ab;

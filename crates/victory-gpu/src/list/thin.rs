@@ -488,7 +488,9 @@ fn back_list(kind: u32) -> This {
 }
 
 fn start() {
-    let threads = std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(8usize).clamp(1, 32);
+    // [`crate::target`]: the default is a quarter of the 14 physical
+    // cores, and never more workers than cores.
+    let threads = std::env::var("VICTORY_THIN_THREADS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(crate::target::worker_threads() / 4).clamp(1, crate::target::worker_threads());
     for i in 0..threads {
         let worker = move || {
             crate::cores::keep_list_worker("victory-list");

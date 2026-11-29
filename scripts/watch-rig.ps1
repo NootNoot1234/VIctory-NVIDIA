@@ -119,7 +119,7 @@ while ((Get-Date) -lt $deadline) {
                     elseif ($line -match 'host memory pressure.*available_commit_mib=(\d+)') { $s.Pressure++; Alert 'pressure' "the layer reports memory pressure: $($Matches[1]) MB of commit left" }
                     elseif ($line -match '0x8007000E') { $s.Oom++; Alert 'oom' "out-of-memory errors in the log ($($s.Oom) so far)" 60 }
                     elseif ($line -match '^\S+\s+ERROR\s+(.*)$') { $s.Errors++; $m = $Matches[1]; Alert 'error' ('ERROR in log: ' + $m.Substring(0, [math]::Min(180, $m.Length))) 90 }
-                    elseif ($line -match 'DLSS Frame Generation (switched|is on with)|more frames asked than this card') { $m = $line -replace '^\S+\s+\S+\s+', ''; Emit ('frame generation: ' + $m.Substring(0, [math]::Min(160, $m.Length))) }
+                    elseif ($line -match 'FSR 3 frame generation (switched|stays off|did not|held off)|more frames asked than this card') { $m = $line -replace '^\S+\s+\S+\s+', ''; Emit ('frame generation: ' + $m.Substring(0, [math]::Min(160, $m.Length))) }
                     elseif ($line -match 'title suspended; ending the title') { $s.Suspended = $true }
                 }
                 $sr.Dispose()

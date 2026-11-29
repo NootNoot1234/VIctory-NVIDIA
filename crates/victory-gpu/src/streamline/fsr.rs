@@ -357,14 +357,17 @@ fn live() -> std::sync::MutexGuard<'static, Option<Live>> {
     LIVE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `VICTORY_FSR_FRAMEGEN=1`.
+/// `VICTORY_FSR_FRAMEGEN=1`: FSR 3's frame generation. The other value this
+/// switch once took (`4`, FSR 4's) is not in this build: FSR 4 is not for
+/// the RDNA 2 target ([`crate::target`]), so it reads as off.
 pub(crate) fn asked_from_env() -> bool {
-    std::env::var("VICTORY_FSR_FRAMEGEN").is_ok_and(|v| matches!(v.trim(), "1" | "4"))
+    std::env::var("VICTORY_FSR_FRAMEGEN").is_ok_and(|v| v.trim() == "1")
 }
 
+/// Whether FSR 4's frame generation was asked for. Never: FSR 4 is forbidden
+/// on this target, so the FidelityFX SDK's model-4 path is off at the door.
 pub(crate) fn ml_requested() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("VICTORY_FSR_FRAMEGEN").is_ok_and(|v| v.trim() == "4"))
+    false
 }
 
 pub(crate) fn loaded() -> bool {
@@ -1220,7 +1223,6 @@ mod tests {
             mfg_loaded: false,
             fsr_asked: true,
             fsr_loaded,
-            fsr_needs_dlss: !dlss,
         }
     }
 
@@ -1286,10 +1288,12 @@ mod tests {
         // RTX 20/30 on Series X with DLSS: FSR 3 instead, 2X.
         let rtx30 = lines(facts(true, false, true, false), false, true);
         assert!(rtx30.contains("NOT ON THIS CARD") && rtx30.contains("FSR 3") && rtx30.contains("2X"));
-        // No DLSS at all, either console: FSR 3 stays off, as the title stops without DLSS.
+        // No DLSS frame generation and no FSR 3 files: the DLSS frame-gen notice says the card has
+        // none (this build has no DLSS; FSR 3 frame generation is the only kind, and its files are
+        // missing, which the next branch reports when frame generation is asked without DLSS).
         for series_s in [false, true] {
             let amd = lines(facts(false, false, false, series_s), false, false);
-            assert!(amd.contains("HAS NO DLSS") && amd.contains("NEEDS DLSS"), "{amd}");
+            assert!(amd.contains("NOT ON THIS CARD"), "{amd}");
         }
         // DLSS refused due to outdated driver or OS: say so instead of blaming the card.
         let mut dlss_old_drv = facts(false, false, false, false);

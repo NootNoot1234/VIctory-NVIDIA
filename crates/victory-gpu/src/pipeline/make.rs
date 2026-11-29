@@ -1600,9 +1600,14 @@ fn worker_count(asked: Option<usize>, processors: usize) -> usize {
 
 fn worker_count_for(asked: Option<usize>, processors: usize, limited_ram: bool) -> usize {
     match asked {
-        Some(n) => n.clamp(1, 64),
-        None if limited_ram => (processors * 3 / 4).clamp(2, 8),
-        None => (processors * 2 / 3).clamp(2, 16),
+        Some(n) => n.clamp(1, crate::target::worker_threads()),
+        // The target's 14 physical cores ([`crate::target`]): never more
+        // workers than cores, and never on an SMT sibling, so this pool
+        // alone cannot oversubscribe the CPU.
+        None => {
+            let cores = processors.min(crate::target::worker_threads()).max(2);
+            (if limited_ram { (cores * 3 / 4) } else { (cores * 2 / 3) }).clamp(2, cores)
+        }
     }
 }
 
@@ -1860,13 +1865,15 @@ mod tests {
     #[test]
     fn worker_count_follows_the_processors_and_the_switch() {
         assert_eq!(worker_count(None, 1), 2);
-        assert_eq!(worker_count(None, 24), 16);
-        assert_eq!(worker_count(None, 64), 16);
+        // The target's 14 physical cores cap every pool: more processors
+        // asked about do not buy more workers than cores.
+        assert_eq!(worker_count(None, 24), 9);
+        assert_eq!(worker_count(None, 64), 9);
         assert_eq!(worker_count(Some(0), 24), 1);
-        assert_eq!(worker_count(Some(20), 24), 20);
+        assert_eq!(worker_count(Some(20), 24), 14);
         assert_eq!(worker_count_for(None, 8, true), 6);
-        assert_eq!(worker_count_for(None, 16, true), 8);
-        assert_eq!(worker_count_for(None, 24, true), 8);
+        assert_eq!(worker_count_for(None, 16, true), 10);
+        assert_eq!(worker_count_for(None, 24, true), 10);
         assert_eq!(worker_count_for(Some(12), 8, true), 12);
     }
 

@@ -274,6 +274,13 @@ impl Ranges {
 
 /// A part of a block.
 #[derive(Clone, Copy, Debug, PartialEq)]
+/// A piece of a block: where it lies and how long it is.
+///
+/// Aligned to the target's cache line ([`crate::target::CACHE_LINE`]): the
+/// CPU walks these (the texture reclaim's free list, the staging pieces)
+/// while the card works, and a 64-byte line holds one piece alone, so a
+/// miss brings what is asked for and nothing that another piece is using.
+#[repr(align(64))]
 pub(crate) struct Piece {
     block: usize,
     start: u64,
@@ -878,7 +885,10 @@ pub(crate) fn staging(host: &crate::host::Host, bytes: u64) -> Option<(StagingPi
 
 /// An object the host texture holds and releases when it goes: its piece
 /// is free then.
-#[repr(C)]
+///
+/// Aligned to the target's cache line, as [`Piece`]: the CPU walks these
+/// (one per texture that holds pool memory) while the card works.
+#[repr(C, align(64))]
 struct Reclaim {
     methods: &'static [*const (); 3],
     references: AtomicU32,

@@ -1,2 +1,9 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# The target rig's CPU: an Intel Xeon E5-2696 v3 (Haswell-EP), 14 physical
+# cores, AVX2 / FMA3 / BMI2, no AVX-512 (see crates/victory-gpu/src/target.rs).
+# The translation layer's hot paths are compiled for it: `target-cpu=haswell`
+# turns on AVX2, FMA3 and BMI2 and nothing the rig does not have.
+[build]
+rustflags = ["-C", "target-cpu=haswell"]

@@ -1,13 +1,13 @@
-//! An upscaling when neither DLSS nor the title's FidelityFX can do it: the
-//! colour input's render-size region, sampled bilinearly into the whole
-//! output, by a compute pass at the upscaling's place in the title's list.
+//! An upscaling when the title's FidelityFX cannot do it: the colour
+//! input's render-size region, sampled bilinearly into the whole output, by a
+//! compute pass at the upscaling's place in the title's list.
 //!
 //! `victory_hle::modules::fidelityfx` makes the title's context smaller than
-//! asked when DLSS takes its upscalings (its shipping FSR4 has only the
-//! Series S tables); on a dispatch DLSS then refuses, the title's own
-//! FidelityFX cannot run at the size asked, and nothing ran: the output kept
-//! its last frame. This keeps the picture moving, unsharpened and without
-//! temporal accumulation.
+//! asked when its shipping tables are the only ones it has (the Series S
+//! sizes); on a dispatch the title's own FidelityFX then refuses, and nothing
+//! ran: the output kept its last frame. This keeps the picture moving,
+//! unsharpened and without temporal accumulation. (DLSS, which took to this
+//! path before, is not in this build.)
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

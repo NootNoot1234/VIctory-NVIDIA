@@ -17,7 +17,7 @@ two regimes: compare them band by band from the log instead.
 
 The frame rates are of frames the title renders (presents): the frame line's
 fps and the frame log's lengths count the title's own presents, so frames
-made by DLSS frame generation are not in them (the summary says how many it
+made by frame generation are not in them (the summary says how many it
 showed, and -FrameGen off, the default, keeps it off). The frame log
 (`victory_gpu::framelog: frame times`) is a line every 5 s with every frame's
 length in tenths of a millisecond, written by diagnostics builds only.
@@ -25,9 +25,10 @@ length in tenths of a millisecond, written by diagnostics builds only.
 The title is started as `victory play <exe> --dlss .. --set ..`: the
 launcher's settings (ray tracing, the pipeline book, ...) with the options
 below on top. `play` clears every other VICTORY_* variable, so the run's own
-(keys file, capture folder) go through --set. The F1 menu's saved choices
-(%LOCALAPPDATA%\victory\victory-settings.txt) would override --dlss, the
-frame generation options and the resolution: the script stops when they
+(keys file, capture folder) go through --set. (`--dlss` is accepted and
+ignored: DLSS is not in this build.) The F1 menu's saved choices
+(%LOCALAPPDATA%\victory\victory-settings.txt) would override the frame
+generation options and the resolution: the script stops when they
 differ from what it was asked for (-AllowMenuFile runs anyway); other saved
 switches are listed in the summary's notes. What `play` finally used (its log
 file's header) is in summary.json as `effective`.
@@ -66,9 +67,9 @@ or pass -Build.
 .\scripts\bench.ps1 -Seed <the seed run's folder>\data -Label baseline
 
 .EXAMPLE
-# The 0.5 baseline: ray tracing on and off, DLSS off and Quality (3 runs each).
-.\scripts\bench.ps1 -Label rt1-dlssoff -RayTracing on -Dlss off -Seconds 360 -CaptureEvery 0
-.\scripts\bench.ps1 -Label rt0-dlssq -RayTracing off -Dlss quality -Seconds 360 -CaptureEvery 0
+# The 0.5 baseline: ray tracing on and off, frame generation off and on (3 runs each).
+.\scripts\bench.ps1 -Label rt1-fgoff -RayTracing on -FrameGen off -Seconds 360 -CaptureEvery 0
+.\scripts\bench.ps1 -Label rt0-fgon -RayTracing off -FrameGen 2 -Seconds 360 -CaptureEvery 0
 
 .EXAMPLE
 # Summarise an earlier run again, over another window.
@@ -87,9 +88,10 @@ param(
     # The title's own ray tracing (VICTORY_BVH_BUILDER=1/0); default: as
     # `play` has it (on).
     [ValidateSet('default', 'on', 'off')][string]$RayTracing = 'default',
-    # DLSS in place of the title's upscaling (`play --dlss`); off or quality
-    # for the baseline. Needs NVIDIA's files (`victory get-dlss`) unless off.
-    [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
+    # DLSS in place of the title's upscaling (`play --dlss`): kept for
+    # compatibility, ignored by this build (DLSS is not in it; the upscaler
+    # is the title's own FSR 3.1). Accepted values are the same.
+    [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'off',
     # DLSS frame generation: off (not even made ready: `--no-framegen-ready`),
     # ready (made ready, off: `play`'s own start), or 2 to 6 (frames shown for
     # each one rendered; the fps reported stay the rendered ones).
@@ -178,10 +180,10 @@ $worldDraws = 500
 # The frame log's line of every frame's length (diagnostics builds).
 # (host.rs `FrameTimes::line`: every 5 s, lengths in tenths of a millisecond.)
 $timesRe = [regex]'^(?<ts>\S+Z)\s+INFO victory_gpu::framelog: frame times: .*?; each \(0\.1 ms\): (?<each>[\d ]+)'
-# DLSS and frame generation, once a second (streamline.rs `line`): to check the run had what was asked.
-$dlssRe = [regex]'^(?<ts>\S+Z)\s+INFO victory_gpu::streamline: DLSS per frame: (?<up>[\d.]+) upscalings by DLSS'
-$fgRe = [regex]('^(?<ts>\S+Z)\s+INFO victory_gpu::streamline: DLSS Frame Generation: (?<on>\d+) presents with it on, ' +
-    '(?<off>\d+) off, (?<shown>\d+) frames shown by it')
+# Frame generation, once a second (streamline.rs `line`): to check the run had what was asked. This build
+# has no DLSS, so the line is AMD FSR 3's (the upscaler is the title's own FidelityFX, FSR 3.1).
+$fgRe = [regex]('^(?<ts>\S+Z)\s+INFO victory_gpu::streamline: (?<kind>FSR \d) frame generation: (?<on>\d+) presents with it on \(.*?\), ' +
+    '(?<off>\d+) off, (?<failed>\d+) prepare dispatches failed')
 # Frame lines are grouped by draws: scenes of different weight differ more
 # than switches do, so runs are compared band by band.
 $bands = @(@(500, 2000), @(2000, 3000), @(3000, 4500), @(4500, 7000), @(7000, [int]::MaxValue))
@@ -204,7 +206,7 @@ function Show-Compare([string[]]$dirs) {
     ('|' + ('---|' * ($metrics.Count + 11)))
     foreach ($r in $runs) {
         $cells = ($metrics | ForEach-Object { Format-Number $r.median.($_.key) }) -join ' | '
-        $setup = if ($r.config) { 'RT ' + $r.config.ray_tracing + ', DLSS ' + $r.config.dlss + ', FG ' + $r.config.frame_generation } else { '-' }
+        $setup = if ($r.config) { 'RT ' + $r.config.ray_tracing + ', upscaler FSR 3.1, FG ' + $r.config.frame_generation } else { '-' }
         ('| ' + $r.label + ' | ' + $setup + ' | ' + $r.lines + ' | ' + $cells + ' | ' + (Format-Number $r.p99_ms) + ' | ' +
             (Format-Number $r.low1_fps) + ' | ' + (Format-Number $r.low01_fps) + ' | ' + (Format-Number $r.load.gpu_pct) + ' | ' +
             (Format-Number $r.load.vram_mb) + ' (' + (Format-Number $r.load.vram_peak_mb) + ') | ' +
@@ -266,7 +268,6 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     $refused = @{}
     $notes = New-Object System.Collections.Generic.List[string]
     $times = New-Object System.Collections.Generic.List[object]
-    $dlssLines = New-Object System.Collections.Generic.List[object]
     $fgLines = New-Object System.Collections.Generic.List[object]
     $first = $null
     foreach ($raw in [System.IO.File]::ReadLines($log)) {
@@ -282,21 +283,14 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
             })
             continue
         }
-        $d = $dlssRe.Match($line)
-        if ($d.Success) {
-            $dlssLines.Add([pscustomobject]@{
-                at = [datetime]::Parse($d.Groups['ts'].Value, $invariant).ToUniversalTime()
-                up = [double]::Parse($d.Groups['up'].Value, $invariant)
-            })
-            continue
-        }
         $g = $fgRe.Match($line)
         if ($g.Success) {
             $fgLines.Add([pscustomobject]@{
-                at    = [datetime]::Parse($g.Groups['ts'].Value, $invariant).ToUniversalTime()
-                on    = [double]$g.Groups['on'].Value
-                off   = [double]$g.Groups['off'].Value
-                shown = [double]$g.Groups['shown'].Value
+                at     = [datetime]::Parse($g.Groups['ts'].Value, $invariant).ToUniversalTime()
+                kind   = $g.Groups['kind'].Value
+                on     = [double]$g.Groups['on'].Value
+                off    = [double]$g.Groups['off'].Value
+                failed = [double]$g.Groups['failed'].Value
             })
             continue
         }
@@ -315,7 +309,6 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     }
     $world = $rows | Where-Object { $_.draws -ge $worldDraws } | Select-Object -First 1
     $window = @()
-    $dlssWin = @()
     $fgWin = @()
     $frameTimes = [double[]]@()
     $load = [ordered]@{}
@@ -326,7 +319,6 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         # Every frame of the window, for the p99 frame time (the 99th percentile
         # of frame times; the 5-second lines average the long frames away).
         $frameTimes = [double[]]@($times | Where-Object { $_.at -ge $from -and $_.at -le $to } | ForEach-Object { $_.each })
-        $dlssWin = @($dlssLines | Where-Object { $_.at -ge $from -and $_.at -le $to })
         $fgWin = @($fgLines | Where-Object { $_.at -ge $from -and $_.at -le $to })
         $samplesPath = Join-Path $dir 'samples.csv'
         if (Test-Path -LiteralPath $samplesPath) {
@@ -381,18 +373,16 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     }
     $p99 = Get-Percentile $frameTimes 0.99
     $p999 = Get-Percentile $frameTimes 0.999
-    # What DLSS and frame generation did in the window: upscalings per frame (about 1 with DLSS on) and
-    # the title's presents with frame generation on or off, and the frames it showed.
-    $dlssUp = Get-Median ([double[]]@($dlssWin | ForEach-Object { $_.up }))
+    # What frame generation did in the window: the title's presents with it on or off and the prepare
+    # dispatches that failed. (The upscaler is the title's own FSR 3.1 here; DLSS is not in this build.)
     $fgOn = ($fgWin | Measure-Object -Property on -Sum).Sum
     $fgOff = ($fgWin | Measure-Object -Property off -Sum).Sum
-    $fgShown = ($fgWin | Measure-Object -Property shown -Sum).Sum
+    $fgFailed = ($fgWin | Measure-Object -Property failed -Sum).Sum
     $asked = $facts.config
     if ($asked -and $window.Count) {
-        if ($asked.dlss -eq 'off' -and $dlssUp -gt 0.5) { $notes.Add('DLSS was asked off but the log shows it upscaling') }
-        if ($asked.dlss -ne 'off' -and -not ($dlssUp -gt 0.5)) { $notes.Add('DLSS was asked on but the log shows (almost) no upscalings by it') }
         if ($asked.frame_generation -match '^[2-6]$' -and -not ($fgOn -gt 0)) { $notes.Add('frame generation was asked on but never presented with it on') }
         if ($asked.frame_generation -notmatch '^[2-6]$' -and $fgOn -gt 0) { $notes.Add('frame generation was asked off but presented with it on: the fps are rendered frames, the frames shown are more') }
+        if ($fgFailed -gt 0) { $notes.Add('frame generation prepare dispatches failed (' + $fgFailed + ' in the window)') }
     }
     $bandRows = foreach ($b in $bands) {
         $in = @($window | Where-Object { $_.draws -ge $b[0] -and $_.draws -lt $b[1] })
@@ -424,8 +414,7 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         low1_fps        = if ($p99) { [math]::Round(1000 / $p99, 1) } else { $null }
         p999_ms         = $p999
         low01_fps       = if ($p999) { [math]::Round(1000 / $p999, 1) } else { $null }
-        dlss_upscalings_per_frame = $dlssUp
-        framegen        = [ordered]@{ presents_on = $fgOn; presents_off = $fgOff; frames_shown = $fgShown }
+        framegen        = [ordered]@{ presents_on = $fgOn; presents_off = $fgOff; prepare_failed = $fgFailed }
         bands           = @($bandRows)
         load            = $load
         untranslated    = $untranslated.Count
@@ -446,7 +435,7 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     $md.Add('- switches: ' + $switchText)
     if ($facts.config) {
         $c = $facts.config
-        $md.Add('- setup: ray tracing ' + $c.ray_tracing + ', DLSS ' + $c.dlss + ', frame generation ' + $c.frame_generation +
+        $md.Add('- setup: ray tracing ' + $c.ray_tracing + ', upscaler FSR 3.1 (DLSS is not in this build), frame generation ' + $c.frame_generation +
             ', pipeline book ' + $c.pipeline_book + '; fps and frame times are frames the title renders (not generated ones)')
     }
     $md.Add('- world after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
@@ -463,8 +452,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
             ' fps; 99th percentile of ' + $frameTimes.Count + ' frame times); p99.9 ' + (Format-Number $p999) +
             ' ms (0.1 % low ' + (Format-Number $summary.low01_fps) + ' fps)')
         if ($fgWin.Count) {
-            $md.Add('- DLSS upscalings per frame (median) ' + (Format-Number $dlssUp) + '; frame generation: ' +
-                (Format-Number $fgOn) + ' presents on, ' + (Format-Number $fgOff) + ' off, ' + (Format-Number $fgShown) + ' frames shown by it')
+            $md.Add('- frame generation: ' + (Format-Number $fgOn) + ' presents on, ' + (Format-Number $fgOff) +
+                ' off, ' + (Format-Number $fgFailed) + ' prepare dispatches failed (AMD FSR 3)')
         }
     } else {
         $md.Add('- p99 frame time: - (no frame times in the log; the frame log is on by default in diagnostics builds)')
@@ -621,7 +610,7 @@ if (Test-Path -LiteralPath $menuFile) {
     $wantFg = if ($FrameGen -match '^[2-6]$') { $FrameGen } else { '0' }
     $clash = New-Object System.Collections.Generic.List[string]
     $expect = @{
-        VICTORY_MENU_CONSOLE = 'series-x'; VICTORY_MENU_RES = '1440'; VICTORY_MENU_DLSS = $Dlss; VICTORY_MENU_FPS = '1000'
+        VICTORY_MENU_CONSOLE = 'series-x'; VICTORY_MENU_RES = '1440'; VICTORY_MENU_FPS = '1000'
     }
     foreach ($k in $expect.Keys) {
         if ($saved.ContainsKey($k) -and $saved[$k] -ne $expect[$k]) { $clash.Add("$k=$($saved[$k]) (the run wants $($expect[$k]))") }
@@ -638,17 +627,6 @@ if (Test-Path -LiteralPath $menuFile) {
     foreach ($c in $clash) { $menuNotes.Add("the F1 menu's file overrides the options: $c") }
     foreach ($k in $saved.Keys | Where-Object { $_ -notlike 'VICTORY_MENU_*' } | Sort-Object) {
         $menuNotes.Add("the F1 menu's file sets $k=$($saved[$k]) (overridden by the run's own --set where it has one)")
-    }
-}
-# Without NVIDIA's files `play` asks on its console whether to fetch them (and waits): looked for here as it
-# does (streamline_dir in play.rs), so an unattended run stops with a message instead.
-if ($Dlss -ne 'off') {
-    $sl = @()
-    if ($env:VICTORY_STREAMLINE_DIR) { $sl += $env:VICTORY_STREAMLINE_DIR }
-    $here = Split-Path -Parent $victory
-    $sl += (Join-Path $env:LOCALAPPDATA 'victory\nvidia-sdk\Streamline\bin\x64'), (Join-Path $here 'nvidia-sdk\Streamline\bin\x64'), $here
-    if (-not ($sl | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'sl.interposer.dll') })) {
-        throw "no NVIDIA files (sl.interposer.dll) for -Dlss ${Dlss}: run 'victory get-dlss' first, or use -Dlss off"
     }
 }
 

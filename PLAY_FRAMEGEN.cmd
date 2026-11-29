@@ -1,5 +1,5 @@
 @echo off
-rem One-click GTA VI on VIctory-NVIDIA (DLSS + frame generation). ASCII only.
+rem One-click GTA VI on VIctory-NVIDIA (FSR 3.1 upscaler + FSR 3 frame generation). ASCII only.
 rem   PLAY_FRAMEGEN.cmd          menu
 rem   PLAY_FRAMEGEN.cmd 1..6     start that mode directly
 rem   PLAY_FRAMEGEN.cmd check    only show paths and what is ready
@@ -22,15 +22,15 @@ set "PICK=%~1"
 if not "%PICK%"=="" goto :run
 
 echo ================================================
-echo   GTA VI - VIctory-NVIDIA, DLSS + frame generation
-echo   (RTX 50: frame generation 4x automatically)
+echo   GTA VI - VIctory-NVIDIA, FSR 3.1 + frame generation
+echo   (frame generation is AMD FSR 3, the only kind in this build)
 echo ================================================
-echo   1. Series X 1440p + DLSS Quality + frame gen   (recommended)
-echo   2. Series X 1440p + DLSS Quality, no frame gen
-echo   3. Series S + DLSS Quality + frame gen         (faster, softer)
-echo   4. Series X 1440p + DLSS Performance + frame gen
-echo   5. EXTREME Series S: DLSS Performance + frame gen + big pools + High priority
-echo   6. EXTREME Series X: 1440p DLSS Performance + frame gen + big pools + High priority
+echo   1. Series X 1440p + frame gen   (recommended)
+echo   2. Series X 1440p, no frame gen
+echo   3. Series S + frame gen         (faster, softer)
+echo   4. Series X 1440p + frame gen + big pools + High priority
+echo   5. EXTREME Series S: frame gen + big pools + High priority
+echo   6. EXTREME Series X: 1440p frame gen + big pools + High priority
 echo   Q. Quit
 echo.
 choice /c 123456Q /n /m "Choose 1-6 or Q: "
