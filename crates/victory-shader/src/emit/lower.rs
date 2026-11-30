@@ -151,7 +151,8 @@ struct Unhandled {
     last: std::sync::OnceLock<std::time::Instant>,
 }
 
-static UNHANDLED: std::sync::Mutex<Unhandled> = std::sync::Mutex::new(Unhandled::default());
+static UNHANDLED: std::sync::LazyLock<std::sync::Mutex<Unhandled>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(Unhandled::default()));
 
 /// An instruction the lowering refused has no side effect: its results are
 /// missing and the program goes on. Counted under [`unhandled_diag`].
@@ -665,7 +666,6 @@ mod analysis;
 pub use analysis::with_program;
 pub use analysis::{lds_clamped, lds_clamped_mesh};
 pub(super) use analysis::last_resort_wanted;
-pub(in crate::emit) use analysis::lane_regions;
 pub(in crate::emit) use analysis::once_per_thread;
 use analysis::{CLAMPED, CLAMPED_MESH, lds_mesh_free};
 pub(super) use analysis::{
