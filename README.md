@@ -53,6 +53,13 @@ This branch finishes the move to a **no-DLSS, FSR-3.1-only** build on a single
 upscaler is the title's own FidelityFX (FSR 3.1) and frame generation is AMD
 FSR 3.
 
+**Active work is on the `beta` branch, carried by PR #9 (`beta` → `main`).**
+That is where the gfx10 shader-translation batches (see
+[Shader translation: batches on the `beta` branch](#shader-translation-batches-on-the-beta-branch-pr-9))
+are committed and where they are tested: the build is made and run on this same
+**RDNA 2 rig** (RX 6800 XT, Xeon E5-2696 v3, 32 GB DDR4-2133), and every batch is
+checked in play against the picture before it is folded into `main`.
+
 ### Hardware assumptions (the one rig this is tuned for)
 
 | Part | Value |
@@ -201,11 +208,20 @@ Before calling this branch done, on the RDNA 2 rig:
 
 ### Next step
 
-The immediate next task on this rig is **RAM/VRAM usage reduction**: trim the
-host texture/scene pools and the 64 KiB-page directory footprint so the layer
-fits more comfortably in 32 GB DDR4 and the RX 6800 XT's 16 GB, using the
-existing `VICTORY_RT_HEAP_MB` / `VICTORY_SCENE_POOL_MB` / `VICTORY_CARD_BUFFERS_*`
-knobs as the measuring sticks — no new switches, no engine redesign.
+**Immediate: in-game test of the shader batches on PR #9.** Build PR #9's
+`beta` head (`cargo build --release --locked -p victory`) and play the title on
+the RDNA 2 rig, watching for the artifacts the batches target — window/door-glass
+orange-red haze/noise, bright facial highlights, residual purple flickers — and
+reading the F3 panel for frame rate. Expect the base ~12–13 fps and FSR 3 frame
+generation ~24–25 fps in Lucia's cell to hold or improve; report any remaining
+haze/flicker against the opcodes still unhandled (see the coverage table and
+the skipped family below).
+
+**Still pending, not started:** **RAM/VRAM usage reduction** — trim the host
+texture/scene pools and the 64 KiB-page directory footprint so the layer fits
+more comfortably in 32 GB DDR4 and the RX 6800 XT's 16 GB, using the existing
+`VICTORY_RT_HEAP_MB` / `VICTORY_SCENE_POOL_MB` / `VICTORY_CARD_BUFFERS_*` knobs
+as the measuring sticks. No new switches, no engine redesign.
 
 ### Translation coverage (measured in this tree)
 
@@ -285,11 +301,23 @@ names across `crates/` and `apps/`. Coverage tools: `apps/victory/src/census.rs`
 `victory-shader/src/emit/bitcode/census.rs`, `victory-gpu/src/faultbook.rs`,
 `apps/victory/src/inspect.rs`.
 
-### Translation changelog (shader lowering — `emit/lower.rs`)
+### Shader translation: batches on the `beta` branch (PR #9)
 
-Names listed here are real opcode names added to the gfx10 lowering this batch;
-each was previously left to the fallback (result `Val::Missing` → wrong colour
-channel / purple glow). The lowering lives in `crates/victory-shader/src/emit/lower.rs`.
+Shader lowering lives in `crates/victory-shader/src/emit/lower.rs`. Every name
+below was previously left to the fallback (result `Val::Missing` → wrong colour
+channel / purple glow); each batch adds dedicated lowering arms. All batches
+are committed on `beta` and carried by **PR #9** (`beta` → `main`).
+
+**Batches so far**
+
+- **Batch 1** — packed 16-bit conversions `v_cvt_pk_i16_i32`, `v_cvt_pk_u16_u32`.
+- **Batch 2 (fixes)** — `error[E0425]` (`int` helper) and `error[E0499]`
+  (nested `self.s.m.*` borrow); both split into locals.
+- **Batch 3** — 13 simple vector/int opcodes: `v_add_nc_i32`, `v_sub_nc_i32`,
+  `v_mul_lo_i32`, `v_clrexcp`, `v_nop`, `v_add_nc_i16`, `v_sub_nc_i16`,
+  `v_mad_i16`, `v_mad_u16`, `v_max3_i16`, `v_max3_u16`, `v_min3_i16`,
+  `v_min3_u16`.
+- **Batch 4** — 29 scalar/vector opcodes (the real remainder), listed below.
 
 **Batch 4 — scalar `s_*` arms in `fn sop`:**
 - `s_absdiff_i32` — `|a − b|` via the arithmetic-shift sign trick.
