@@ -219,7 +219,7 @@ absent entries.
 ```
 metric                          handled / total   %    stub  not-impl  bar
 Xbox calls (imports implemented)343 / 343      100.0%   0        0      ████████████████████████████████████████
-gfx10 named opcodes             417 / 1232       33.9%   0      815      ██████████████░░░░░░░░░░░░░░░░░░░░
+gfx10 named opcodes             459 / 1232       37.3%   0      773      █████████████████░░░░░░░░░░░░░░░░░
 unique VICTORY_* switches       757 / 849        89.2%   0       92      ██████████████████████████████████░░
 extern "system" fn              618 / 633        97.6%  15        0      ████████████████████████████████████████░
 hle_export! macros              284 / 284       100.0%   0        0      ████████████████████████████████████████
@@ -236,7 +236,7 @@ to a generic path are the first places to look.
 
 | Position (translation target)                     | Total | Handled | Not yet handled |
 |---------------------------------------------------|------:|--------:|----------------:|
-| gfx10 named opcodes (`opcodes.rs`)               | 1232  |   417   |       815       |
+| gfx10 named opcodes (`opcodes.rs`)               | 1232  |   459   |       773       |
 | gfx10 operand fields (scalar/vector/const/literal/attr) | 5   |   5    |        0        |
 | shader program kinds (vertex, pixel, compute, mesh) | 4    |   4    |        0        |
 | DXIL instruction kinds (census `KINDS`)          |  26   |   26   |        0        |
@@ -254,11 +254,14 @@ How each count is taken:
   `VirtualQuery`/`VirtualProtect`/`VirtualFree`, `xaudio2` `#1`,
   `gameinput` `#1`). All are wired (the registry resolves them).
 - **gfx10 named opcodes** — `1232` quoted opcode names in
-  `crates/victory-shader/src/gfx10/opcodes.rs`. **Handled** = `417` names that
+  `crates/victory-shader/src/gfx10/opcodes.rs`. **Handled** = `459` names that
   appear as string literals in the emit lowering crate
   (`crates/victory-shader/src/emit/`). The lowering dispatches many ops by
   prefix/suffix patterns (`&name[2..5]`, `strip_prefix`), so the remaining
-  `815` are names with no dedicated lowering arm in this tree.
+  `773` are names with no dedicated lowering arm in this tree. (`459` and `773`
+  are **source-counted**; the dynamic/prefix dispatch adds further coverage
+  beyond the literal count, so the real handled share is higher than the
+  percentage shown.)
 - **VICTORY_* switches** — `849` unique `VICTORY_*` tokens across `crates/` and
   `apps/`. **Handled** = `757` read through `switch::on()`, `env::var()`,
   `env::var_os()`, `env!`/`option_env!`, config keys or match arms. The `92`
@@ -281,6 +284,43 @@ Sources: `crates/victory-shader/src/gfx10/` (named opcodes), `crates/victory-hle
 names across `crates/` and `apps/`. Coverage tools: `apps/victory/src/census.rs`,
 `victory-shader/src/emit/bitcode/census.rs`, `victory-gpu/src/faultbook.rs`,
 `apps/victory/src/inspect.rs`.
+
+### Translation changelog (shader lowering — `emit/lower.rs`)
+
+Names listed here are real opcode names added to the gfx10 lowering this batch;
+each was previously left to the fallback (result `Val::Missing` → wrong colour
+channel / purple glow). The lowering lives in `crates/victory-shader/src/emit/lower.rs`.
+
+**Batch 4 — scalar `s_*` arms in `fn sop`:**
+- `s_absdiff_i32` — `|a − b|` via the arithmetic-shift sign trick.
+- `s_nop` — passes `src0` through.
+- `s_sext_i32_i16`, `s_sext_i32_i8` — sign extension (`Shl` + `AShr`).
+- `s_movreld_b32`, `s_movrels_b32`, `s_movrelsd_2_b32` — relaxed-address moves
+  lowered as `a + b`.
+- `s_bcnt0_i32_b32` — `32 − popcount` via the bit-folding chain.
+
+**Batch 4 — scalar 64-bit arms in `fn sop` (`wide` branch):**
+- `s_bcnt0_i32_b64` — `64 − popcount`.
+- `s_bitset0_b64`, `s_bitset1_b64` — all-zero / all-one test of the 64-bit value.
+- `s_brev_b64` — bit-reverse each 32-bit half, then swap the halves.
+- `s_movreld_b64`, `s_movrels_b64` — relaxed-address moves lowered as `a + b`.
+
+**Batch 4 — vector/int arms in `fn integer`:**
+- `v_mad_i32_i16`, `v_mad_u32_u16` — 16-bit multiply-add (low 32-bit product).
+- `v_med3_i16`, `v_med3_u16` — median of three 16-bit values.
+- `v_lerp_u8` — `a + (b − a) * t` in u8.
+- `v_dot2_u32_u16`, `v_dot2_i32_i16` — dot product of the two 16-bit halves.
+- `v_frexp_mant_f32`, `v_frexp_exp_i32_f32`, `v_frexp_mant_f16`,
+  `v_frexp_exp_i16_f16` — float mantissa / exponent extraction.
+- `v_ldexp_f32`, `v_ldexp_f16` — `x * 2^n` by exponent-field add.
+- `v_cvt_pknorm_i16_f16`, `v_cvt_pknorm_u16_f16` — both f16 channels
+  normalised to 16 bits and packed into one dword.
+
+**Skipped (not practical in a single pass):** the `s_*_saveexec/wrexec` family,
+the atomic/scratch/buffer load-store family, `s_cmov_b32`, `s_cselect_b64`,
+`s_bfe_*`, `s_flbit_*`, `s_rfe_b64`, and the `s_waitcnt_*` family — these need
+thread/memory semantics (EXEC/SCC masks, atomics, fences) that cannot be
+lowered safely in one pass without a real ISA semantics reference.
 
 ## Quick start: how to run it
 

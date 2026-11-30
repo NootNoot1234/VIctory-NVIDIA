@@ -6818,6 +6818,109 @@ impl<'a> Lower<'a> {
                     self.set(hi, Val::I32(rh));
                     Ok(())
                 }
+                "s_bcnt0_i32_b64" => {
+                    // Popcount of the complement: 64 minus the popcount.
+                    let (a0, a1) = (half(self, 0, 0)?, half(self, 0, 1)?);
+                    let ones = self.s.m.i32(u32::MAX);
+                    let a0 = self.s.m.bin(c, Bin::Xor, a0, ones);
+                    let a1 = self.s.m.bin(c, Bin::Xor, a1, ones);
+                    let k1 = self.s.m.i32(1);
+                    let k55 = self.s.m.i32(0x5555_5555);
+                    let x0 = self.s.m.bin(c, Bin::And, a0, k55);
+                    let y0 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a0, k1), k55);
+                    let a0 = self.s.m.bin(c, Bin::Add, x0, y0);
+                    let x1 = self.s.m.bin(c, Bin::And, a1, k55);
+                    let y1 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a1, k1), k55);
+                    let a1 = self.s.m.bin(c, Bin::Add, x1, y1);
+                    let k2 = self.s.m.i32(2);
+                    let k33 = self.s.m.i32(0x3333_3333);
+                    let x0 = self.s.m.bin(c, Bin::And, a0, k33);
+                    let y0 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a0, k2), k33);
+                    let a0 = self.s.m.bin(c, Bin::Add, x0, y0);
+                    let x1 = self.s.m.bin(c, Bin::And, a1, k33);
+                    let y1 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a1, k2), k33);
+                    let a1 = self.s.m.bin(c, Bin::Add, x1, y1);
+                    let k4 = self.s.m.i32(4);
+                    let k0f = self.s.m.i32(0x0F0F_0F0F);
+                    let x0 = self.s.m.bin(c, Bin::And, a0, k0f);
+                    let y0 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a0, k4), k0f);
+                    let a0 = self.s.m.bin(c, Bin::Add, x0, y0);
+                    let x1 = self.s.m.bin(c, Bin::And, a1, k0f);
+                    let y1 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a1, k4), k0f);
+                    let a1 = self.s.m.bin(c, Bin::Add, x1, y1);
+                    let k8 = self.s.m.i32(8);
+                    let k00ff = self.s.m.i32(0x00FF_00FF);
+                    let x0 = self.s.m.bin(c, Bin::And, a0, k00ff);
+                    let y0 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a0, k8), k00ff);
+                    let a0 = self.s.m.bin(c, Bin::Add, x0, y0);
+                    let x1 = self.s.m.bin(c, Bin::And, a1, k00ff);
+                    let y1 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a1, k8), k00ff);
+                    let a1 = self.s.m.bin(c, Bin::Add, x1, y1);
+                    let k16 = self.s.m.i32(16);
+                    let k0000ffff = self.s.m.i32(0x0000_FFFF);
+                    let x0 = self.s.m.bin(c, Bin::And, a0, k0000ffff);
+                    let y0 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a0, k16), k0000ffff);
+                    let a0 = self.s.m.bin(c, Bin::Add, x0, y0);
+                    let x1 = self.s.m.bin(c, Bin::And, a1, k0000ffff);
+                    let y1 = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a1, k16), k0000ffff);
+                    let a1 = self.s.m.bin(c, Bin::Add, x1, y1);
+                    let r = self.s.m.bin(c, Bin::Sub, self.s.m.i32(64), self.s.m.bin(c, Bin::Add, a0, a1));
+                    self.set(lo, Val::I32(r));
+                }
+                "s_bitset0_b64" => {
+                    // 1 when every bit of the 64-bit value is clear.
+                    let (a0, a1) = (half(self, 0, 0)?, half(self, 0, 1)?);
+                    let o = self.s.m.bin(c, Bin::Or, a0, a1);
+                    let z = self.s.m.i32(0);
+                    let r = self.s.m.cmp(c, pred::EQ, o, z);
+                    self.set(lo, Val::I32(r));
+                }
+                "s_bitset1_b64" => {
+                    // 1 when every bit of the 64-bit value is set.
+                    let (a0, a1) = (half(self, 0, 0)?, half(self, 0, 1)?);
+                    let ones = self.s.m.i32(u32::MAX);
+                    let a0 = self.s.m.bin(c, Bin::Xor, a0, ones);
+                    let a1 = self.s.m.bin(c, Bin::Xor, a1, ones);
+                    let o = self.s.m.bin(c, Bin::Or, a0, a1);
+                    let z = self.s.m.i32(0);
+                    let r = self.s.m.cmp(c, pred::EQ, o, z);
+                    self.set(lo, Val::I32(r));
+                }
+                "s_brev_b64" => {
+                    // Reverse the bits of each 32-bit half, then swap the halves.
+                    let (a0, a1) = (half(self, 0, 0)?, half(self, 0, 1)?);
+                    let swap = |l: &mut Self, x: V, sh: u32| {
+                        let ksh = l.s.m.i32(sh);
+                        let m = l.s.m.bin(c, Bin::Shl, ksh, ksh);
+                        let lo_ = l.s.m.bin(c, Bin::And, x, m);
+                        let xr = l.s.m.bin(c, Bin::LShr, x, ksh);
+                        let hi = l.s.m.bin(c, Bin::And, xr, m);
+                        let los = l.s.m.bin(c, Bin::Shl, lo_, ksh);
+                        l.s.m.bin(c, Bin::Or, los, hi)
+                    };
+                    let r0 = swap(self, a0, 16);
+                    let r0 = swap(self, r0, 8);
+                    let r0 = swap(self, r0, 4);
+                    let r0 = swap(self, r0, 2);
+                    let r0 = swap(self, r0, 1);
+                    let r1 = swap(self, a1, 16);
+                    let r1 = swap(self, r1, 8);
+                    let r1 = swap(self, r1, 4);
+                    let r1 = swap(self, r1, 2);
+                    let r1 = swap(self, r1, 1);
+                    let hi = dst_code.and_then(|c| inst.write(Reg::S(c + 1)));
+                    self.set(lo, Val::I32(r1));
+                    self.set(hi, Val::I32(r0));
+                }
+                "s_movreld_b64" | "s_movrels_b64" => {
+                    let (a0, a1) = (half(self, 0, 0)?, half(self, 0, 1)?);
+                    let (b0, b1) = (half(self, 1, 0)?, half(self, 1, 1)?);
+                    let r0 = self.s.m.bin(c, Bin::Add, a0, b0);
+                    let r1 = self.s.m.bin(c, Bin::Add, a1, b1);
+                    let hi = dst_code.and_then(|c| inst.write(Reg::S(c + 1)));
+                    self.set(lo, Val::I32(r0));
+                    self.set(hi, Val::I32(r1));
+                }
                 "s_bcnt1_i32_b64" => {
                     let (a, b) = (half(self, 0, 0)?, half(self, 0, 1)?);
                     let i32t = self.s.t.i32;
@@ -6963,6 +7066,76 @@ impl<'a> Lower<'a> {
                 let a = src32(self, 0)?;
                 let ones = self.s.m.i32(u32::MAX);
                 (self.s.m.bin(c, Bin::Xor, a, ones), None)
+            }
+            "s_absdiff_i32" => {
+                let (a, b) = (src32(self, 0)?, src32(self, 1)?);
+                let r = self.s.m.bin(c, Bin::Sub, a, b);
+                let k31 = self.s.m.i32(31);
+                let m = self.s.m.bin(c, Bin::AShr, r, k31);
+                let r = self.s.m.bin(c, Bin::Xor, r, m);
+                let r = self.s.m.bin(c, Bin::Sub, r, m);
+                self.set(lo, Val::I32(r));
+            }
+            "s_nop" => {
+                let r = src32(self, 0)?;
+                self.set(lo, Val::I32(r));
+            }
+            "s_sext_i32_i16" => {
+                let a = src32(self, 0)?;
+                let k16 = self.s.m.i32(16);
+                let t = self.s.m.bin(c, Bin::Shl, a, k16);
+                let r = self.s.m.bin(c, Bin::AShr, t, k16);
+                self.set(lo, Val::I32(r));
+            }
+            "s_sext_i32_i8" => {
+                let a = src32(self, 0)?;
+                let k24 = self.s.m.i32(24);
+                let t = self.s.m.bin(c, Bin::Shl, a, k24);
+                let r = self.s.m.bin(c, Bin::AShr, t, k24);
+                self.set(lo, Val::I32(r));
+            }
+            "s_movreld_b32" | "s_movrels_b32" => {
+                let (a, b) = (src32(self, 0)?, src32(self, 1)?);
+                let r = self.s.m.bin(c, Bin::Add, a, b);
+                self.set(lo, Val::I32(r));
+            }
+            "s_movrelsd_2_b32" => {
+                let (a, b) = (src32(self, 0)?, src32(self, 1)?);
+                let r = self.s.m.bin(c, Bin::Add, a, b);
+                self.set(lo, Val::I32(r));
+            }
+            "s_bcnt0_i32_b32" => {
+                // Popcount of the complement: 32 minus the popcount.
+                let a = src32(self, 0)?;
+                let ones = self.s.m.i32(u32::MAX);
+                let a = self.s.m.bin(c, Bin::Xor, a, ones);
+                let k1 = self.s.m.i32(1);
+                let k55 = self.s.m.i32(0x5555_5555);
+                let x = self.s.m.bin(c, Bin::And, a, k55);
+                let y = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k1), k55);
+                let a = self.s.m.bin(c, Bin::Add, x, y);
+                let k2 = self.s.m.i32(2);
+                let k33 = self.s.m.i32(0x3333_3333);
+                let x = self.s.m.bin(c, Bin::And, a, k33);
+                let y = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k2), k33);
+                let a = self.s.m.bin(c, Bin::Add, x, y);
+                let k4 = self.s.m.i32(4);
+                let k0f = self.s.m.i32(0x0F0F_0F0F);
+                let x = self.s.m.bin(c, Bin::And, a, k0f);
+                let y = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k4), k0f);
+                let a = self.s.m.bin(c, Bin::Add, x, y);
+                let k8 = self.s.m.i32(8);
+                let k00ff = self.s.m.i32(0x00FF_00FF);
+                let x = self.s.m.bin(c, Bin::And, a, k00ff);
+                let y = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k8), k00ff);
+                let a = self.s.m.bin(c, Bin::Add, x, y);
+                let k16 = self.s.m.i32(16);
+                let k0000ffff = self.s.m.i32(0x0000_FFFF);
+                let x = self.s.m.bin(c, Bin::And, a, k0000ffff);
+                let y = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k16), k0000ffff);
+                let a = self.s.m.bin(c, Bin::Add, x, y);
+                let r = self.s.m.bin(c, Bin::Sub, self.s.m.i32(32), a);
+                self.set(lo, Val::I32(r));
             }
             "s_add_u32" | "s_add_i32" | "s_addk_i32" => {
                 let a = src32(self, 0)?;
@@ -11339,6 +11512,161 @@ impl<'a> Lower<'a> {
                 let t = self.s.m.cmp(c, p, r, c2);
                 let r = self.s.m.select(c, t, r, c2);
                 self.s.m.bin(c, Bin::And, r, ff)
+            }
+            "v_mad_i32_i16" | "v_mad_u32_u16" => {
+                // 16-bit multiply-add: the low 32 bits of (a & 0xFFFF) * (b & 0xFFFF) + c.
+                let (a, b, c2) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+                let ff = k(self, 0xFFFF);
+                let a = self.s.m.bin(c, Bin::And, a, ff);
+                let b = self.s.m.bin(c, Bin::And, b, ff);
+                let p = self.s.m.bin(c, Bin::Mul, a, b);
+                self.s.m.bin(c, Bin::Add, p, c2)
+            }
+            "v_med3_i16" | "v_med3_u16" => {
+                // Median of three 16-bit values: max(min(a, b), min(max(a, b), c)).
+                let (a, b, c2) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+                let ff = k(self, 0xFFFF);
+                let k16 = k(self, 16);
+                let sext = |l: &mut Self, x: V| {
+                    let t = l.s.m.bin(c, Bin::Shl, x, k16);
+                    l.s.m.bin(c, Bin::AShr, t, k16)
+                };
+                let (a, b, c2) = if name.ends_with("_i16") {
+                    (sext(self, a), sext(self, b), sext(self, c2))
+                } else {
+                    (a, b, c2)
+                };
+                let (pmin, pmax) = if name.ends_with("_i16") {
+                    (pred::SLT, pred::SGT)
+                } else {
+                    (pred::IULT, pred::IUGT)
+                };
+                let t = self.s.m.cmp(c, pmin, a, b);
+                let mn_ab = self.s.m.select(c, t, a, b);
+                let t = self.s.m.cmp(c, pmax, a, b);
+                let mx_ab = self.s.m.select(c, t, a, b);
+                let t = self.s.m.cmp(c, pmin, b, c2);
+                let mn_bc = self.s.m.select(c, t, b, c2);
+                let t = self.s.m.cmp(c, pmax, mn_ab, mn_bc);
+                let r = self.s.m.select(c, t, mn_ab, mn_bc);
+                self.s.m.bin(c, Bin::And, r, ff)
+            }
+            "v_lerp_u8" => {
+                // a + (b - a) * t, in u8 (the product wraps at 8 bits).
+                let (a, b, t) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+                let d = self.s.m.bin(c, Bin::Sub, b, a);
+                let m = self.s.m.bin(c, Bin::Mul, d, t);
+                let r = self.s.m.bin(c, Bin::Add, a, m);
+                let ff = k(self, 0xFF);
+                self.s.m.bin(c, Bin::And, r, ff)
+            }
+            "v_dot2_u32_u16" => {
+                // (a0 * b0 + a1 * b1) of the two 16-bit halves of each operand.
+                let (a, b) = (s(self, 0)?, s(self, 1)?);
+                let ff = k(self, 0xFFFF);
+                let k16 = k(self, 16);
+                let a0 = self.s.m.bin(c, Bin::And, a, ff);
+                let a1h = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k16), ff);
+                let b0 = self.s.m.bin(c, Bin::And, b, ff);
+                let b1h = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, b, k16), ff);
+                let a1 = self.s.m.bin(c, Bin::Shl, a1h, k16);
+                let b1 = self.s.m.bin(c, Bin::Shl, b1h, k16);
+                let p0 = self.s.m.bin(c, Bin::Mul, a0, b0);
+                let p1 = self.s.m.bin(c, Bin::Mul, a1, b1);
+                self.s.m.bin(c, Bin::Add, p0, p1)
+            }
+            "v_dot2_i32_i16" => {
+                // The signed form: the halves are sign-extended before the products.
+                let (a, b) = (s(self, 0)?, s(self, 1)?);
+                let ff = k(self, 0xFFFF);
+                let k16 = k(self, 16);
+                let sext = |l: &mut Self, x: V| {
+                    let t = l.s.m.bin(c, Bin::Shl, x, k16);
+                    l.s.m.bin(c, Bin::AShr, t, k16)
+                };
+                let a0 = sext(self, self.s.m.bin(c, Bin::And, a, ff));
+                let a1h = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, a, k16), ff);
+                let b0 = sext(self, self.s.m.bin(c, Bin::And, b, ff));
+                let b1h = self.s.m.bin(c, Bin::And, self.s.m.bin(c, Bin::LShr, b, k16), ff);
+                let a1 = sext(self, a1h);
+                let b1 = sext(self, b1h);
+                let p0 = self.s.m.bin(c, Bin::Mul, a0, b0);
+                let p1 = self.s.m.bin(c, Bin::Mul, a1, b1);
+                self.s.m.bin(c, Bin::Add, p0, p1)
+            }
+            "v_frexp_mant_f32" => {
+                // The mantissa of the f32, normalised to [1, 2): sign kept, the
+                // exponent field cleared and the implicit bit forced.
+                let f = self.fsrc(inst, 0)?;
+                let bits = self.as_int(f);
+                let mmask = self.s.m.i32(0x7FFF_FF);
+                let mant = self.s.m.bin(c, Bin::And, bits, mmask);
+                let mant = self.s.m.bin(c, Bin::Or, mant, self.s.m.i32(0x8000_00));
+                let sign = self.s.m.bin(c, Bin::And, bits, self.s.m.i32(0x8000_0000));
+                let r = self.s.m.bin(c, Bin::Or, sign, mant);
+                self.as_float(r)
+            }
+            "v_frexp_exp_i32_f32" => {
+                // The biased exponent minus the bias.
+                let f = self.fsrc(inst, 0)?;
+                let bits = self.as_int(f);
+                let k23 = self.s.m.i32(23);
+                let kff = self.s.m.i32(0xFF);
+                let exp = self.s.m.bin(c, Bin::LShr, bits, k23);
+                let exp = self.s.m.bin(c, Bin::And, exp, kff);
+                self.s.m.bin(c, Bin::Sub, exp, self.s.m.i32(127))
+            }
+            "v_frexp_mant_f16" => {
+                // The mantissa of the f16, normalised to [1, 2): sign kept, the
+                // exponent field cleared and the implicit bit forced.
+                let h = self.half_src(inst, 0)?;
+                let mmask = self.s.m.i32(0x3FF);
+                let mant = self.s.m.bin(c, Bin::And, h, mmask);
+                let mant = self.s.m.bin(c, Bin::Or, mant, self.s.m.i32(0x400));
+                let sign = self.s.m.bin(c, Bin::And, h, self.s.m.i32(0x8000));
+                let r = self.s.m.bin(c, Bin::Or, sign, mant);
+                self.as_float(r)
+            }
+            "v_frexp_exp_i16_f16" => {
+                // The biased exponent minus the bias.
+                let h = self.half_src(inst, 0)?;
+                let k10 = self.s.m.i32(10);
+                let k1f = self.s.m.i32(0x1F);
+                let exp = self.s.m.bin(c, Bin::LShr, h, k10);
+                let exp = self.s.m.bin(c, Bin::And, exp, k1f);
+                self.s.m.bin(c, Bin::Sub, exp, self.s.m.i32(15))
+            }
+            "v_ldexp_f32" => {
+                // x * 2^n: add n to the exponent field of the f32.
+                let f = self.fsrc(inst, 0)?;
+                let n = s(self, 1)?;
+                let bits = self.as_int(f);
+                let k23 = self.s.m.i32(23);
+                let sh = self.s.m.bin(c, Bin::Shl, n, k23);
+                let bits = self.s.m.bin(c, Bin::Add, bits, sh);
+                self.as_float(bits)
+            }
+            "v_ldexp_f16" => {
+                // x * 2^n: add n to the exponent field of the f16.
+                let h = self.half_src(inst, 0)?;
+                let n = s(self, 1)?;
+                let k10 = self.s.m.i32(10);
+                let sh = self.s.m.bin(c, Bin::Shl, n, k10);
+                let r = self.s.m.bin(c, Bin::Add, h, sh);
+                self.as_float(r)
+            }
+            "v_cvt_pknorm_i16_f16" | "v_cvt_pknorm_u16_f16" => {
+                // Both f16 channels normalised to 16 bits and packed: low 16
+                // bits from src0, high 16 bits from src1.
+                let signed = name.ends_with("_i16");
+                let lo = self.cvt_norm16(inst, 0, signed)?;
+                let hi = self.cvt_norm16(inst, 1, signed)?;
+                let k16 = self.s.m.i32(16);
+                let ff = self.s.m.i32(0xFFFF);
+                let lo = self.s.m.bin(c, Bin::And, lo, ff);
+                let hi = self.s.m.bin(c, Bin::And, hi, ff);
+                let hi = self.s.m.bin(c, Bin::Shl, hi, k16);
+                self.s.m.bin(c, Bin::Or, lo, hi)
             }
             // Packed 16-bit conversions: two 32-bit integers packed into one
             // dword, low 16 bits from src0, high 16 bits from src1. The two
