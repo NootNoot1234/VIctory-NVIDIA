@@ -219,7 +219,7 @@ absent entries.
 ```
 metric                          handled / total   %    stub  not-impl  bar
 Xbox calls (imports implemented)343 / 343      100.0%   0        0      ████████████████████████████████████████
-gfx10 named opcodes             404 / 1232       32.8%   0      828      █████████████░░░░░░░░░░░░░░░░░░░░░
+gfx10 named opcodes             417 / 1232       33.9%   0      815      ██████████████░░░░░░░░░░░░░░░░░░░░
 unique VICTORY_* switches       757 / 849        89.2%   0       92      ██████████████████████████████████░░
 extern "system" fn              618 / 633        97.6%  15        0      ████████████████████████████████████████░
 hle_export! macros              284 / 284       100.0%   0        0      ████████████████████████████████████████
@@ -236,7 +236,7 @@ to a generic path are the first places to look.
 
 | Position (translation target)                     | Total | Handled | Not yet handled |
 |---------------------------------------------------|------:|--------:|----------------:|
-| gfx10 named opcodes (`opcodes.rs`)               | 1232  |   404   |       828       |
+| gfx10 named opcodes (`opcodes.rs`)               | 1232  |   417   |       815       |
 | gfx10 operand fields (scalar/vector/const/literal/attr) | 5   |   5    |        0        |
 | shader program kinds (vertex, pixel, compute, mesh) | 4    |   4    |        0        |
 | DXIL instruction kinds (census `KINDS`)          |  26   |   26   |        0        |
@@ -254,11 +254,11 @@ How each count is taken:
   `VirtualQuery`/`VirtualProtect`/`VirtualFree`, `xaudio2` `#1`,
   `gameinput` `#1`). All are wired (the registry resolves them).
 - **gfx10 named opcodes** — `1232` quoted opcode names in
-  `crates/victory-shader/src/gfx10/opcodes.rs`. **Handled** = `404` names that
+  `crates/victory-shader/src/gfx10/opcodes.rs`. **Handled** = `417` names that
   appear as string literals in the emit lowering crate
   (`crates/victory-shader/src/emit/`). The lowering dispatches many ops by
   prefix/suffix patterns (`&name[2..5]`, `strip_prefix`), so the remaining
-  `828` are names with no dedicated lowering arm in this tree.
+  `815` are names with no dedicated lowering arm in this tree.
 - **VICTORY_* switches** — `849` unique `VICTORY_*` tokens across `crates/` and
   `apps/`. **Handled** = `757` read through `switch::on()`, `env::var()`,
   `env::var_os()`, `env!`/`option_env!`, config keys or match arms. The `92`

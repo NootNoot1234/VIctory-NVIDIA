@@ -10561,7 +10561,7 @@ impl<'a> Lower<'a> {
             if v.clamp || v.omod != 0 {
                 return Err("modifiers on a 16-bit integer operation");
             }
-            let r = self.cvt_norm16(inst, name == "v_cvt_norm_i16_f16")?;
+            let r = self.cvt_norm16(inst, 0, name == "v_cvt_norm_i16_f16")?;
             return self.write_half(inst, r, guard);
         }
         // 16-bit integers: computed on the low halves, the low 16 bits kept.
@@ -10621,18 +10621,18 @@ impl<'a> Lower<'a> {
     /// Worked on the f16's bits in integers, because in f32 the product
     /// (up to 26 significant bits) would round before the rounding to an
     /// integer.
-    fn cvt_norm16(&mut self, inst: &Inst, signed: bool) -> Result<V, Why> {
+    fn cvt_norm16(&mut self, inst: &Inst, src: usize, signed: bool) -> Result<V, Why> {
         let Fields::Valu(v) = &inst.fields else {
             unreachable!()
         };
         let c = self.cur;
         let k = |l: &mut Self, x: u32| l.s.m.i32(x);
-        let mut h = self.half_src(inst, 0)?;
-        if v.abs & 1 != 0 {
+        let mut h = self.half_src(inst, src)?;
+        if v.abs >> src & 1 != 0 {
             let m = k(self, 0x7FFF);
             h = self.s.m.bin(c, Bin::And, h, m);
         }
-        if v.neg & 1 != 0 {
+        if v.neg >> src & 1 != 0 {
             let m = k(self, 0x8000);
             h = self.s.m.bin(c, Bin::Xor, h, m);
         }
@@ -11272,6 +11272,73 @@ impl<'a> Lower<'a> {
                     .s
                     .op(c, "unaryBits.i32", Attr::ReadNone, self.s.t.i32, 31, &[x]);
                 self.s.m.bin(c, Bin::Add, n, b)
+            }
+            "v_add_nc_i32" | "v_sub_nc_i32" | "v_mul_lo_i32" => {
+                // Signed forms of the no-carry operations; the low 32 bits
+                // are the same as the unsigned forms.
+                let (a, b) = (s(self, 0)?, s(self, 1)?);
+                let (op, a, b) = match name {
+                    "v_add_nc_i32" => (Bin::Add, a, b),
+                    "v_sub_nc_i32" => (Bin::Sub, a, b),
+                    _ => (Bin::Mul, a, b),
+                };
+                self.s.m.bin(c, op, a, b)
+            }
+            "v_clrexcp" => {
+                // Clears the floating exception flags; the value passes through.
+                s(self, 0)?
+            }
+            "v_nop" => {
+                // No operation: the value passes through.
+                s(self, 0)?
+            }
+            "v_add_nc_i16" | "v_sub_nc_i16" => {
+                // 16-bit no-carry add/subtract: the low 16 bits of the
+                // 32-bit operation.
+                let (a, b) = (s(self, 0)?, s(self, 1)?);
+                let op = if name == "v_add_nc_i16" {
+                    Bin::Add
+                } else {
+                    Bin::Sub
+                };
+                let r = self.s.m.bin(c, op, a, b);
+                let ff = k(self, 0xFFFF);
+                self.s.m.bin(c, Bin::And, r, ff)
+            }
+            "v_mad_i16" | "v_mad_u16" => {
+                // 16-bit multiply-add: the low 16 bits of a * b + c.
+                let (a, b, c2) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+                let p = self.s.m.bin(c, Bin::Mul, a, b);
+                let r = self.s.m.bin(c, Bin::Add, p, c2);
+                let ff = k(self, 0xFFFF);
+                self.s.m.bin(c, Bin::And, r, ff)
+            }
+            "v_max3_i16" | "v_max3_u16" | "v_min3_i16" | "v_min3_u16" => {
+                // 16-bit triple max/min. Signed forms compare sign-extended
+                // values; the result is kept in the low 16 bits.
+                let (a, b, c2) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+                let ff = k(self, 0xFFFF);
+                let k16 = k(self, 16);
+                let sext = |l: &mut Self, x: V| {
+                    let t = l.s.m.bin(c, Bin::Shl, x, k16);
+                    l.s.m.bin(c, Bin::AShr, t, k16)
+                };
+                let (a, b, c2) = if name.ends_with("_i16") {
+                    (sext(self, a), sext(self, b), sext(self, c2))
+                } else {
+                    (a, b, c2)
+                };
+                let p = match name {
+                    "v_max3_i16" => pred::SGT,
+                    "v_min3_i16" => pred::SLT,
+                    "v_max3_u16" => pred::IUGT,
+                    _ => pred::IULT,
+                };
+                let t = self.s.m.cmp(c, p, a, b);
+                let r = self.s.m.select(c, t, a, b);
+                let t = self.s.m.cmp(c, p, r, c2);
+                let r = self.s.m.select(c, t, r, c2);
+                self.s.m.bin(c, Bin::And, r, ff)
             }
             // Packed 16-bit conversions: two 32-bit integers packed into one
             // dword, low 16 bits from src0, high 16 bits from src1. The two
