@@ -148,7 +148,10 @@ struct Unhandled {
     /// (stage, opcode) -> (count, first offset, the reason first seen).
     seen: HashMap<(&'static str, &'static str), (u64, usize, &'static str)>,
     total: u64,
-    last: std::sync::OnceLock<std::time::Instant>,
+    /// When the last summary report was made; `None` before the first call.
+    /// Mutable under the `UNHANDLED` mutex, so an `Option` (not a `OnceLock`)
+    /// holds it: the marker is moved on each report.
+    last: Option<std::time::Instant>,
 }
 
 static UNHANDLED: std::sync::LazyLock<std::sync::Mutex<Unhandled>> =
@@ -175,20 +178,29 @@ pub(super) fn note_unhandled(stage: HwStage, name: &'static str, offset: usize, 
             "an instruction the lowering refuses has no side effect: its results are missing and the program goes on"
         );
     }
-    let last = u.last.get_or_init(|| now);
-    if now.duration_since(*last) >= std::time::Duration::from_secs(5) {
-        *last = now;
-        let mut lines: Vec<String> = u
-            .seen
-            .iter()
-            .map(|((s, n), (c, off, w))| format!("{s}/{n}: {c} (first at {off:#x}, {w})"))
-            .collect();
-        lines.sort_unstable();
-        tracing::warn!(
-            total = u.total,
-            "unhandled side-effect-free instructions so far: {}",
-            lines.join("; ")
-        );
+    // The first call sets the marker without a report; a later call reports
+    // when five seconds have passed since the last report and moves the
+    // marker then. Between reports the marker is left alone. (`Option` is
+    // copied out, so the match does not borrow `u.last` while the arms write
+    // it; every read and write is under the `UNHANDLED` mutex already held.)
+    let last = u.last;
+    match last {
+        None => u.last = Some(now),
+        Some(l) if now.duration_since(l) >= std::time::Duration::from_secs(5) => {
+            u.last = Some(now);
+            let mut lines: Vec<String> = u
+                .seen
+                .iter()
+                .map(|((s, n), (c, off, w))| format!("{s}/{n}: {c} (first at {off:#x}, {w})"))
+                .collect();
+            lines.sort_unstable();
+            tracing::warn!(
+                total = u.total,
+                "unhandled side-effect-free instructions so far: {}",
+                lines.join("; ")
+            );
+        }
+        Some(_) => {}
     }
 }
 
