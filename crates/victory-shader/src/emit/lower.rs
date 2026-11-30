@@ -117,6 +117,80 @@ enum Stop {
     Fail(ShaderError),
 }
 
+/// `VICTORY_SHADOW_UNHANDLED=1` (off by default): count the instructions the
+/// lowering refuses that have no side effect. Their results become
+/// [`Val::Missing`] and the program goes on (only something with an effect
+/// fails it, as the module header says), so a needed opcode here does not
+/// fail the shader but computes a placeholder — and the final "0 do not
+/// translate" report cannot see it. The count is what a run with the switch
+/// is for: gathered by stage and opcode name, reported once per opcode on
+/// first sight and as a summary every five seconds, never per execution.
+fn unhandled_diag() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SHADOW_UNHANDLED").is_some_and(|v| v == "1"))
+}
+
+fn stage_name(stage: HwStage) -> &'static str {
+    match stage {
+        HwStage::Ls => "ls",
+        HwStage::Hs => "hs",
+        HwStage::Es => "es",
+        HwStage::Gs => "gs",
+        HwStage::Vs => "vs",
+        HwStage::Ps => "ps",
+        HwStage::Ms => "ms",
+        HwStage::Cs => "cs",
+    }
+}
+
+#[derive(Default)]
+struct Unhandled {
+    /// (stage, opcode) -> (count, first offset, the reason first seen).
+    seen: HashMap<(&'static str, &'static str), (u64, usize, &'static str)>,
+    total: u64,
+    last: std::sync::OnceLock<std::time::Instant>,
+}
+
+static UNHANDLED: std::sync::Mutex<Unhandled> = std::sync::Mutex::new(Unhandled::default());
+
+/// An instruction the lowering refused has no side effect: its results are
+/// missing and the program goes on. Counted under [`unhandled_diag`].
+pub(super) fn note_unhandled(stage: HwStage, name: &'static str, offset: usize, why: &'static str) {
+    if !unhandled_diag() {
+        return;
+    }
+    let mut u = UNHANDLED.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = u.seen.entry((stage_name(stage), name)).or_insert((0, offset, why));
+    let is_new = entry.0 == 0;
+    entry.0 += 1;
+    u.total += 1;
+    let now = std::time::Instant::now();
+    if is_new {
+        tracing::warn!(
+            stage = stage_name(stage),
+            opcode = name,
+            offset,
+            why,
+            "an instruction the lowering refuses has no side effect: its results are missing and the program goes on"
+        );
+    }
+    let last = u.last.get_or_init(|| now);
+    if now.duration_since(*last) >= std::time::Duration::from_secs(5) {
+        *last = now;
+        let mut lines: Vec<String> = u
+            .seen
+            .iter()
+            .map(|((s, n), (c, off, w))| format!("{s}/{n}: {c} (first at {off:#x}, {w})"))
+            .collect();
+        lines.sort_unstable();
+        tracing::warn!(
+            total = u.total,
+            "unhandled side-effect-free instructions so far: {}",
+            lines.join("; ")
+        );
+    }
+}
+
 pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
     lower_counted(parts, counted_in_threads(parts))
 }
@@ -6489,6 +6563,7 @@ impl<'a> Lower<'a> {
             Ok(()) => Ok(()),
             Err(why) if effect => Err(unsupported(offset, why)),
             Err(why) => {
+                note_unhandled(self.x.native.stage, name, offset, why);
                 for &(_, v) in &inst.writes {
                     self.vals.insert(v, Val::Missing(why));
                 }
