@@ -5,12 +5,18 @@
 # new verified VICTORY_* switch should be reflected here in the matching profile.
 #
 # It does NOT delegate to scripts\play-foxhound.ps1. It starts the engine directly with the subcommand
-# the binary supports today — `victory.exe play <game.exe> --res ... --framegen ... --fg-type ... --fps ...
+# the binary supports today — `victory.exe play <game.exe> --series-s --framegen ... --fg-type ... --fps ...
 # --set VICTORY_X=V` — so the launcher's configuration and the engine's own settings cannot drift apart.
 # `victory.exe play` clears stale VICTORY_* variables (keeping only path variables such as VICTORY_HOME,
 # VICTORY_GAME_DIR, VICTORY_FIDELITYFX_DIR, VICTORY_LOG) and applies its built-in defaults; `--set`
 # overrides are applied on top and written to the engine's own log, so every launcher setting reaches
 # the game process.
+#
+# The console profile and output resolution are FIXED for this rig and cannot be changed by any
+# profile or launch option: the launcher always passes `--series-s`, and the title's own Series S
+# preset makes the output 1920x1080 (the engine's `--res 1440`/`1080to1440`/`4k` path requires
+# Series X, so it is not offered). There is no `-Res` or `-SeriesS` parameter and no menu choice
+# that can reach Series X or another resolution.
 #
 # Usage:
 #   scripts\play-victory-rdna2.ps1                      # menu
@@ -22,17 +28,15 @@
 #   scripts\play-victory-rdna2.ps1 -Check                      # show what would run, do not start
 #
 # Profiles:
-#   Normal       release build, FSR 3.1, FSR 3 frame generation 2x, engine defaults, no diagnostics.
-#   Diagnostic   diag build, FSR 3.1, frame generation 2x, VICTORY_SHADOW_UNHANDLED=1, full config echo.
-#   Performance  release build, FSR 3.1, frame generation 2x, engine defaults, clean comparison baseline.
+#   Normal       release build, 1920x1080 + Series S, FSR 3.1, FSR 3 frame generation 2x, engine defaults.
+#   Diagnostic   diag build, 1920x1080 + Series S, FSR 3.1, FG 2x, VICTORY_SHADOW_UNHANDLED=1.
+#   Performance  release build, 1920x1080 + Series S, FSR 3.1, FG 2x, engine defaults.
 #
 # Windows PowerShell 5.1. Run from a normal (non-elevated) window.
 
 param(
     [ValidateSet('Normal', 'Diagnostic', 'Performance')][string]$Profile = 'Normal',
     [ValidateSet('release', 'diag')][string]$Build = '',
-    [ValidateSet('1440', '1080to1440', '4k')][string]$Res = '1440',
-    [switch]$SeriesS,
     [ValidateRange(0, 6)][int]$FrameGen = 2,
     [ValidateSet('auto', 'fsr')][string]$FgType = 'auto',
     [ValidateRange(1, 1000)][int]$Fps = 1000,
@@ -185,7 +189,13 @@ function Get-SystemInfo {
         LogicalCPUs = [Environment]::ProcessorCount
         RAM_GB    = if ($cs) { [math]::Round($cs.TotalPhysicalMemory / 1GB, 1) } else { 0 }
         GPU       = if ($gpu) { $gpu.Name } else { 'no card found' }
+        # AdapterRAM is a 32-bit WMI value: it caps at about 4 GB on cards with more
+        # (an RX 6800 XT has 16 GB and still reads ~4 GB here). This is a display
+        # limitation of the WMI query, not a DXGI budget and not the engine's view:
+        # the engine reports the console's own memory split to the title, not the
+        # card's VRAM (dxgi.rs, adapter_description).
         GPU_VRAM_GB = if ($gpu) { [math]::Round($gpu.AdapterRAM / 1GB, 1) } else { 0 }
+        GPU_VRAM_Note = 'WMI AdapterRAM (32-bit; may be capped for cards over 4 GB)'
     }
 }
 
@@ -352,13 +362,13 @@ function Set-LauncherEnvironment {
 }
 
 function Format-ConfigTable {
-    param($profile, $profileSwitches, $sys, $build, $gameExe, $fxDir, $framegenX, $res, $seriesS)
+    param($profile, $profileSwitches, $sys, $build, $gameExe, $fxDir, $framegenX)
     $lines = @()
     $lines += '=' * 72
     $lines += "Profile : $profile   Build: $build"
     $lines += "Game    : $gameExe"
-    $lines += "GPU     : $($sys.GPU) ($($sys.GPU_VRAM_GB) GB)   CPU: $($sys.LogicalCPUs) logical, $($sys.RAM_GB) GB RAM"
-    $lines += "Resolution: $res   Series S: $(if ($seriesS) { 'yes' } else { 'no (Series X)' })"
+    $lines += "GPU     : $($sys.GPU) ($($sys.GPU_VRAM_GB) GB, $($sys.GPU_VRAM_Note))   CPU: $($sys.LogicalCPUs) logical, $($sys.RAM_GB) GB RAM"
+    $lines += "Console : Xbox Series S (fixed)   Output: 1920x1080 (fixed)"
     $lines += "FSR 3.1 : on (VICTORY_FSR_PATH=1, the title's own FidelityFX)"
     if ($framegenX -ge 2) {
         $lines += "FrameGen: AMD FSR 3, $framegenX x (VICTORY_FSR_FRAMEGEN=1, VICTORY_FRAMEGEN_X=$framegenX)"
@@ -390,18 +400,20 @@ function Format-ConfigTable {
 # ---------------------------------------------------------------------------
 
 function Start-Game {
-    param($victoryExe, $gameExe, $res, $seriesS, $framegen, $fgType, $fps, $setArgs, $log)
+    param($victoryExe, $gameExe, $framegen, $fgType, $fps, $setArgs, $log)
 
-    # victory.exe play is started without a console window and with its output
-    # piped: a frame-generation enabler that hooks at process start stays off
-    # in a process with a console window (as scripts\play-foxhound.ps1 does).
-    $args = @('play', $gameExe, '--res', $res, '--fg-type', $fgType, '--fps', [string]$fps)
-    if ($seriesS) { $args += '--series-s' }
+    # Console and resolution are fixed: always Series S (the title's Series S preset
+    # makes the output 1920x1080). `--res` is not passed: its values (1440/1080to1440/4k)
+    # take the Series X 1440p path, which is not this rig's target.
+    $args = @('play', $gameExe, '--series-s', '--fg-type', $fgType, '--fps', [string]$fps)
     if ($framegen -ge 2) { $args += @('--framegen', [string]$framegen) }
     foreach ($a in $setArgs) { $args += $a }
 
+    Write-Log $log "stage: launching victory.exe (Series S, 1920x1080)"
     Write-Log $log "launch: $victoryExe $($args -join ' ')"
-    Write-Host "Starting VIctory: $($args -join ' ')"
+    Write-Host "Starting VIctory (Series S, 1920x1080): $($args -join ' ')"
+    Write-Host "victory.exe's own output is shown live below (preload progress, notes, errors)."
+    Write-Host '-' * 72
 
     $psi = [Diagnostics.ProcessStartInfo]::new($victoryExe, $args)
     $psi.UseShellExecute = $false
@@ -413,21 +425,29 @@ function Start-Game {
     $psi.WorkingDirectory = $repo
     $p = [Diagnostics.Process]::Start($psi)
 
-    # Read both streams to completion before waiting: victory.exe play echoes
-    # the settings it applied to stdout and any notes to stderr, and neither
-    # stream is large, but draining both avoids a pipe deadlock.
-    $outTask = $p.StandardOutput.ReadToEndAsync()
+    # Stream stdout line by line, live: victory.exe play echoes the settings it
+    # applied, then a first start with frame generation runs a (long) shader
+    # preload, then the title runs. Showing each line as it comes is what makes a
+    # long preload, a note or an error visible instead of a silent wait. stderr
+    # is drained in the background so a full pipe cannot block the process.
     $errTask = $p.StandardError.ReadToEndAsync()
-    $p.WaitForExit()
-    $out = $outTask.Result
-    $err = $errTask.Result
-    if ($out) {
-        foreach ($line in ($out -split [Environment]::NewLine)) { if ($line) { Write-Log $log $line } }
-        $out
+    while ($null -ne ($line = $p.StandardOutput.ReadLine())) {
+        if ($line) { Write-Host $line; Write-Log $log $line }
     }
-    if ($err) { Write-Log $log $err }
-    Write-Log $log "victory.exe exited with code $($p.ExitCode)"
-    return $p.ExitCode
+    $p.WaitForExit()
+    $err = $errTask.Result
+    if ($err) {
+        foreach ($l in ($err -split [Environment]::NewLine)) { if ($l) { Write-Host $l; Write-Log $log $l } }
+    }
+    $code = $p.ExitCode
+    Write-Log $log "stage: victory.exe exited with code $code"
+    if ($code -ne 0) {
+        Write-Log $log "stage: failure - victory.exe ended with code $code; the game did not run to a clean exit. See the lines above for the stage that failed."
+        Write-Host "victory.exe exited with code $code - the game did not run cleanly. See the output above for the failing stage."
+    } else {
+        Write-Log $log "stage: victory.exe ended cleanly (code 0)"
+    }
+    return $code
 }
 
 # ---------------------------------------------------------------------------
@@ -443,6 +463,8 @@ function Show-Menu {
     Write-Host '4. FSR FRAME GENERATION - on/off and amount'
     Write-Host '5. CONFIG CONTROL - show the active configuration'
     Write-Host '6. EXIT'
+    Write-Host ''
+    Write-Host 'Fixed for this rig: Xbox Series S console, 1920x1080 output (cannot be changed).'
     Write-Host ''
 }
 
@@ -497,6 +519,7 @@ try {
         Write-Host "game:     $gameLine"
         Write-Host "engine:   $engLine"
         Write-Host "GPU:      $($sys.GPU)"
+        Write-Host "console:  Xbox Series S (fixed)   output: 1920x1080 (fixed)"
         Write-Host "FSR 3:    $fsrLine"
         Write-Host "framegen: $fgLine"
         Write-Host "OS:       $($sys.OS) build $($sys.OSBuild)"
@@ -525,15 +548,12 @@ try {
                 }
             }
             '5' {
-                # CONFIG CONTROL: set resolution and Series X vs S (the engine
-                # supports --res and --series-s), then show the active table.
-                $r = Read-Choice 'Resolution [1=1440, 2=1080to1440, 3=4k]: ' @('1','2','3')
-                $Res = @{ '1' = '1440'; '2' = '1080to1440'; '3' = '4k' }[$r]
-                $s = Read-Choice 'Series S (1280x720 scene) [1=yes, 2=no]: ' @('1','2')
-                $SeriesS = ($s -eq '1')
+                # CONFIG CONTROL: the console (Xbox Series S) and the output
+                # (1920x1080) are fixed for this rig, so there is nothing to set
+                # here. Show the active configuration, then choose a profile.
                 $profileSwitches = $Profiles[$Profile]
                 $setArgs = Set-LauncherEnvironment $profileSwitches $gameExe $fxDir
-                $table = Format-ConfigTable $Profile $profileSwitches $sys $Build $gameExe $fxDir $FrameGen $Res $SeriesS
+                $table = Format-ConfigTable $Profile $profileSwitches $sys $Build $gameExe $fxDir $FrameGen
                 $table | ForEach-Object { Write-Host $_ }
                 $pick = Read-Choice 'Now choose a profile [1-6]: ' @('1','2','3','6')
                 switch ($pick) {
@@ -563,7 +583,7 @@ try {
     }
 
     # Config table, before the game starts.
-    $table = Format-ConfigTable $Profile $profileSwitches $sys $Build $gameExe $fxDir $FrameGen $Res $SeriesS
+    $table = Format-ConfigTable $Profile $profileSwitches $sys $Build $gameExe $fxDir $FrameGen
     $table | ForEach-Object { Write-Host $_; Write-Log $log $_ }
     Write-Host "Launcher log: $($log.Path)"
     Write-Log $log "launcher log: $($log.Path)"
@@ -572,6 +592,7 @@ try {
     Write-Log $log "profile switches (--set): $(($profileSwitches.GetEnumerator() | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')"
     Write-Log $log "kept path vars: VICTORY_GAME_DIR=$env:VICTORY_GAME_DIR VICTORY_FIDELITYFX_DIR=$env:VICTORY_FIDELITYFX_DIR"
     Write-Log $log "engine defaults relied on (no override): $($EngineDefaults.Count) switches, snapshot of apps\victory\src\play.rs SETTINGS"
+    Write-Log $log "gpu vram: $($sys.GPU_VRAM_GB) GB ($($sys.GPU_VRAM_Note)); the engine reports the console's memory split to the title, not this card's VRAM"
 
     # Save backup.
     if (-not $NoBackup) {
@@ -592,7 +613,7 @@ try {
     }
 
     # Launch.
-    $code = Start-Game $victoryExe $gameExe $Res $SeriesS $FrameGen $FgType $Fps $setArgs $log
+    $code = Start-Game $victoryExe $gameExe $FrameGen $FgType $Fps $setArgs $log
     Write-Log $log "launcher exit code: $code"
     exit $code
 }
