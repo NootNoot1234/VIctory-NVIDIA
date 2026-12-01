@@ -1312,6 +1312,8 @@ fn log_heap_elsewhere() {
         HEAP_ELSEWHERE_OUTSIDE, HEAP_ELSEWHERE_SLOTS, HEAP_ELSEWHERE_WHY, HEAP_LOOKS, HEAP_MADE_AGAIN_NULL,
         HEAP_VIEWS_ELSEWHERE, HEAP_VIEWS_STILL_ELSEWHERE,
     };
+    // Bytes to whole MB, as the other memory census lines here.
+    let mb = |v: u64| v >> 20;
     // Shown kind by found kind (`crate::shadow::copy_kind`).
     let w = |shown: usize, found: usize| HEAP_ELSEWHERE_WHY[shown * 5 + found].load(Relaxed);
     let (looks, passes) = (HEAP_LOOKS[0].load(Relaxed), HEAP_LOOKS[1].load(Relaxed));

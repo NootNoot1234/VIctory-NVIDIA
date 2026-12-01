@@ -1617,7 +1617,7 @@ fn worker_count_for(asked: Option<usize>, processors: usize, limited_ram: bool) 
         // alone cannot oversubscribe the CPU.
         None => {
             let cores = processors.min(crate::target::worker_threads()).max(2);
-            (if limited_ram { (cores * 3 / 4) } else { (cores * 2 / 3) }).clamp(2, cores)
+            (if limited_ram { cores * 3 / 4 } else { cores * 2 / 3 }).clamp(2, cores)
         }
     }
 }
