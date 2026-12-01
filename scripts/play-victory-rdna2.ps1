@@ -300,7 +300,7 @@ function Get-DataDir($victoryExe) {
 
 function Backup-Saves($src, $log) {
     if (-not (Test-Path -LiteralPath $src)) {
-        Write-Host "No saves at $src: nothing to back up."
+        Write-Host ("No saves at {0}: nothing to back up." -f $src)
         return $true
     }
     $root = if (Test-Path 'D:\') { 'D:\victory-save-backups' } else { Join-Path $env:USERPROFILE 'victory-save-backups' }
@@ -378,7 +378,7 @@ function Format-ConfigTable {
     $lines += '-' * 72
     $lines += 'Path variables set in this process (kept by the engine, inherited):'
     foreach ($v in @('VICTORY_GAME_DIR', 'VICTORY_FIDELITYFX_DIR')) {
-        $val = $env:$v
+        $val = [Environment]::GetEnvironmentVariable($v, 'Process')
         if ($val) { $lines += "  $v = $val" }
     }
     $lines += '=' * 72
