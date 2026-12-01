@@ -114,6 +114,16 @@ fn next_asking() -> u64 {
 /// would otherwise go unnoticed as "clean". The watermark advances only
 /// where the epoch is actually mirrored ([`Journal::sync_epochs`]), after
 /// the `Release` store that publishes it.
+///
+/// Soundness rests on the [`JOURNAL`] write lock. Every path that publishes
+/// an epoch — [`Journal::note`], the only caller of [`WRITTEN_EPOCHS::set`] —
+/// runs `next_asking`, the `set`, and this advance in one critical section,
+/// and `&mut Journal` is reachable only through [`journal_mut`]. So no two
+/// publishers can interleave: a writer cannot hold a number N unpublished
+/// while another publishes N+1, and the watermark never stands at an
+/// unpublished number. The read-only asking paths that consume a number
+/// without publishing ([`asked`], the [`writes`] previews) create no epoch,
+/// so a consumed number can never be published late.
 static EPOCH_PUBLISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Tests: the asking number, bumped with no epoch published — the window

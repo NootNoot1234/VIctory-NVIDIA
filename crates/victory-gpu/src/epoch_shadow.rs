@@ -991,4 +991,59 @@ mod tests {
             assert!(!e.baseline_valid);
         }
     }
+
+    #[test]
+    fn watermark_excludes_unpublished_numbers_and_detects_later_publish() {
+        shadow();
+        let at = 0xd_0000_0000;
+        watch::test_guard(at as usize, (at + PAGE) as usize);
+        assert!(watch::own(at as usize, PAGE as usize));
+        // A number is consumed with no epoch published for it (as the
+        // read-only asking paths do): the asking counter stands ahead of the
+        // watermark, and the watermark does not stand at the consumed number.
+        let consumed = watch::test_ask_bump_only();
+        assert!(watch::asking_now() >= consumed);
+        // The snapshot floors at the committed watermark, never at the
+        // consumed (unpublished) number — so a later publish of a higher
+        // number can never be read as already covered by the snapshot.
+        capture_baseline(15, at, PAGE, 1, 1);
+        let floor = {
+            let map = table().lock().unwrap_or_else(|e| e.into_inner());
+            let e = map.get(&15).expect("entry");
+            assert!(e.taken <= watch::epoch_published());
+            e.taken
+        };
+        // A writer publishes a higher epoch (the "Writer B" of the scenario):
+        // the baseline floor, below it, must find the write — the snapshot
+        // can never read it as clean, whatever the counter's head is.
+        watch::owner_wrote(at as usize, PAGE as usize);
+        assert!(watch::epoch_published() > floor);
+        let (first, last) = rng(at, PAGE);
+        let mut f = [std::sync::atomic::AtomicU64::new(floor)];
+        assert!(
+            !watch::epochs_all_within(first as usize, last as usize, &f, 0),
+            "a publish after the snapshot must not read as clean"
+        );
+        // The deferred validation refuses to confirm the baseline as clean.
+        let obs = observe_begin(15, at, PAGE, 1, 2).expect("observed");
+        assert_eq!(observe_end(obs, 0x1234, 0x1234, 2), ShadowClass::NotComparable);
+    }
+
+    #[test]
+    fn page_epoch_only_increases_never_coalesces() {
+        shadow();
+        let at = 0xe_0000_0000;
+        let page = at as usize / watch::PAGE;
+        watch::test_guard(at as usize, (at + PAGE) as usize);
+        assert!(watch::own(at as usize, PAGE as usize));
+        // Two writes: the page's epoch stands at the later (higher) number.
+        // Publication is serialized (no out-of-order publish can occur), and
+        // a page's epoch never coalesces back down to an earlier number.
+        watch::owner_wrote(at as usize, PAGE as usize);
+        let e1 = watch::epoch_now(page);
+        assert!(e1 > 0);
+        watch::owner_wrote(at as usize, PAGE as usize);
+        let e2 = watch::epoch_now(page);
+        assert!(e2 > e1, "a page's epoch must not coalesce downward");
+    }
 }
