@@ -670,8 +670,18 @@ mod tests {
 
     /// The shadow switch is an environment variable read once; the tests
     /// force it on directly.
-    fn shadow() {
+    ///
+    /// The shadow's diagnostics share process-global state with the runtime's
+    /// watch bookkeeping — the `EPOCH_PUBLISHED` watermark, the
+    /// `PAGE_WRITTEN_GEN` generation, the guards, the journal and the
+    /// per-page epoch table. A test that publishes or bumps those counters
+    /// would race a concurrent test's snapshot, so every test that reads or
+    /// mutates them takes this lock first; the suite is then deterministic
+    /// under the default parallel harness.
+    fn shadow() -> std::sync::MutexGuard<'static, ()> {
+        static SERIALIZE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         force_on();
+        SERIALIZE.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn rng(at: u64, len: u64) -> (u64, u64) {
@@ -686,8 +696,8 @@ mod tests {
         assert_eq!(rng(PAGE, 0x1000), (1, 2));
         assert_eq!(rng(0x1234, 0x100), (0, 1));
         // Partial start, partial end, several pages.
-        assert_eq!(rng(0x1000, 0x20000), (0, 4));
-        assert_eq!(rng(0x10000 + 0x8000, 0x10000), (2, 4));
+        assert_eq!(rng(0x1000, 0x20000), (0, 3));
+        assert_eq!(rng(0x10000 + 0x8000, 0x10000), (1, 3));
     }
 
     #[test]
@@ -734,7 +744,7 @@ mod tests {
 
     #[test]
     fn clean_slot_agrees() {
-        shadow();
+        let _guard = shadow();
         let at = 0x1_0000_0000;
         tracked_range(1, at);
         let obs = observe_begin(1, at, PAGE, 1, 2).expect("observed");
@@ -747,7 +757,7 @@ mod tests {
 
     #[test]
     fn write_after_the_snapshot_is_epoch_only() {
-        shadow();
+        let _guard = shadow();
         let at = 0x2_0000_0000;
         tracked_range(2, at);
         // The baseline is validated at the first look (clean).
@@ -764,7 +774,7 @@ mod tests {
 
     #[test]
     fn write_the_fingerprint_sees_but_the_epoch_misses_is_a_potential_miss() {
-        shadow();
+        let _guard = shadow();
         let at = 0x3_0000_0000;
         tracked_range(3, at);
         let obs = observe_begin(3, at, PAGE, 1, 2).expect("observed");
@@ -781,7 +791,7 @@ mod tests {
 
     #[test]
     fn write_during_the_sample_is_not_comparable() {
-        shadow();
+        let _guard = shadow();
         let at = 0x4_0000_0000;
         tracked_range(4, at);
         let obs = observe_begin(4, at, PAGE, 1, 2).expect("observed");
@@ -794,7 +804,7 @@ mod tests {
 
     #[test]
     fn unsettled_range_is_uncertain() {
-        shadow();
+        let _guard = shadow();
         let at = 0x5_0000_0000;
         watch::test_guard(at as usize, (at + PAGE) as usize);
         // A write in mid-fault: the block is being opened, its notes are not
@@ -818,7 +828,7 @@ mod tests {
 
     #[test]
     fn overflow_generation_makes_the_slot_uncertain() {
-        shadow();
+        let _guard = shadow();
         let at = 0x6_0000_0000;
         tracked_range(6, at);
         let obs = observe_begin(6, at, PAGE, 1, 2).expect("observed");
@@ -836,7 +846,7 @@ mod tests {
 
     #[test]
     fn remap_invalidates_until_re_registered() {
-        shadow();
+        let _guard = shadow();
         let at = 0x7_0000_0000;
         tracked_range(7, at);
         mark_invalidated(&[7]);
@@ -855,7 +865,7 @@ mod tests {
 
     #[test]
     fn no_baseline_is_not_comparable() {
-        shadow();
+        let _guard = shadow();
         let at = 0x8_0000_0000;
         watch::test_guard(at as usize, (at + PAGE) as usize);
         let obs = observe_begin(8, at, PAGE, 1, 2).expect("observed");
@@ -866,7 +876,7 @@ mod tests {
 
     #[test]
     fn bad_range_is_uncertain_never_clean() {
-        shadow();
+        let _guard = shadow();
         let obs = observe_begin(9, 0, 0, 1, 2).expect("observed");
         assert_eq!(obs.state, EpochState::Uncertain);
         assert_eq!(obs.reason, R_BAD_RANGE);
@@ -876,7 +886,7 @@ mod tests {
 
     #[test]
     fn multi_page_range_and_many_slots_share_the_pages() {
-        shadow();
+        let _guard = shadow();
         let at = 0x9_0000_0000;
         // Two pages, two slots over the same pages.
         watch::test_guard(at as usize, (at + 2 * PAGE) as usize);
@@ -900,7 +910,7 @@ mod tests {
 
     #[test]
     fn disturbed_baseline_is_not_trusted() {
-        shadow();
+        let _guard = shadow();
         let at = 0xa_0000_0000;
         tracked_range(12, at);
         // The write lands between the snapshot and the validation look: the
@@ -925,7 +935,7 @@ mod tests {
 
     #[test]
     fn publication_race_does_not_floor_at_an_unpublished_asking() {
-        shadow();
+        let _guard = shadow();
         let at = 0xb_0000_0000;
         watch::test_guard(at as usize, (at + PAGE) as usize);
         assert!(watch::own(at as usize, PAGE as usize));
@@ -966,7 +976,7 @@ mod tests {
 
     #[test]
     fn reused_slot_index_with_the_same_range_is_a_new_identity() {
-        shadow();
+        let _guard = shadow();
         let at = 0xc_0000_0000;
         watch::test_guard(at as usize, (at + PAGE) as usize);
         assert!(watch::own(at as usize, PAGE as usize));
@@ -994,7 +1004,7 @@ mod tests {
 
     #[test]
     fn watermark_excludes_unpublished_numbers_and_detects_later_publish() {
-        shadow();
+        let _guard = shadow();
         let at = 0xd_0000_0000;
         watch::test_guard(at as usize, (at + PAGE) as usize);
         assert!(watch::own(at as usize, PAGE as usize));
@@ -1031,7 +1041,7 @@ mod tests {
 
     #[test]
     fn page_epoch_only_increases_never_coalesces() {
-        shadow();
+        let _guard = shadow();
         let at = 0xe_0000_0000;
         let page = at as usize / watch::PAGE;
         watch::test_guard(at as usize, (at + PAGE) as usize);
