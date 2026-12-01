@@ -4213,7 +4213,14 @@ impl State {
                     };
                     tells.rechecks.push(claim);
                 }
+                // Diagnostic shadow: the same memory looked at through the
+                // page epochs alongside the fingerprint (observational; the
+                // verdict below is still the fingerprint's alone).
+                let shadow = crate::epoch_shadow::observe_begin(index, at, len, write, frame);
                 let looked = timed(0, || crate::texture::fingerprint(at, len));
+                if let Some(obs) = shadow {
+                    crate::epoch_shadow::observe_end(obs, looked, print, frame);
+                }
                 if looked == print {
                     HEAP_TEXTURES_RECHECKED[0].fetch_add(1, Ordering::Relaxed);
                     outcome(slot_outcome::UNCHANGED);
@@ -4618,9 +4625,14 @@ impl State {
             // streamed texture of the heap held a staging buffer of its full
             // size for good.)
             outcome(if ahead.is_some() { slot_outcome::AHEAD } else { slot_outcome::LISTED });
+            let staged_memory = if again.is_none() && heap_recheck() { crate::texture::staged_memory(resource) } else { None };
+            // Diagnostic shadow: the version snapshot of what this upload
+            // copies (observational; validated at the slot's next look).
+            if let Some((slot_at, slot_len)) = staged_memory {
+                crate::epoch_shadow::capture_baseline(index, slot_at, slot_len, write, frame);
+            }
             let staged_fingerprint = rest(2, || {
-                let memory = if again.is_none() && heap_recheck() { crate::texture::staged_memory(resource) } else { None };
-                memory.map(|(at, len)| (at, len, crate::texture::fingerprint(at, len)))
+                staged_memory.map(|(at, len)| (at, len, crate::texture::fingerprint(at, len)))
             });
             rest(6, || crate::texture::unstage(resource));
             SPENT.fetch_add(bytes, Ordering::Relaxed);
@@ -4655,6 +4667,7 @@ impl State {
         if frame_pass && texspk_pass_ms().is_some() {
             PASS_FRAME_NANOS.fetch_add(took, Ordering::Relaxed);
         }
+        crate::epoch_shadow::report(frame);
         served
     }
 

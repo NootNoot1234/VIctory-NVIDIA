@@ -61,6 +61,8 @@ impl Journal {
         let before = self.written.insert(page, now).unwrap_or(0);
         if self.sync_epochs {
             WRITTEN_EPOCHS.set(page, now);
+            // The epoch is published: this asking number is now committed.
+            EPOCH_PUBLISHED.fetch_max(now, std::sync::atomic::Ordering::Release);
         }
         if parts == WHOLE || !parts_on() {
             self.parts.remove(&page);
@@ -98,6 +100,33 @@ static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 
 fn next_asking() -> u64 {
     ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
+/// The largest asking number every epoch of [`WRITTEN_EPOCHS`] has been
+/// published at. A write noted at a number above this has not been
+/// published yet, so a snapshot floored here is sound: any write published
+/// after the snapshot stands at a strictly higher number and is seen.
+///
+/// [`ASKED`] is bumped *before* the epoch is published, so it can stand
+/// ahead of what is committed. A snapshot must floor at this watermark, not
+/// at [`asking_now`]: a write published just after the snapshot (at the
+/// snapshot's own asking number, because the counter was already bumped)
+/// would otherwise go unnoticed as "clean". The watermark advances only
+/// where the epoch is actually mirrored ([`Journal::sync_epochs`]), after
+/// the `Release` store that publishes it.
+static EPOCH_PUBLISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Tests: the asking number, bumped with no epoch published — the window
+/// the snapshot must not floor into.
+#[cfg(test)]
+pub(crate) fn test_ask_bump_only() -> u64 {
+    next_asking()
+}
+
+/// The committed watermark of [`WRITTEN_EPOCHS`]: the highest asking number
+/// every published epoch stands at or below. A snapshot's floor.
+pub(crate) fn epoch_published() -> u64 {
+    EPOCH_PUBLISHED.load(std::sync::atomic::Ordering::Acquire)
 }
 
 /// Page ranges `(first, last)` of memory of ours that only its owner writes,
@@ -354,9 +383,92 @@ impl PageEpochs {
         }
         true
     }
+
+    /// Page `page`'s epoch as the table holds it (0: no leaf for it, i.e.
+    /// never noted).
+    fn epoch(&self, page: usize) -> u64 {
+        let l0 = page >> Self::L0_SHIFT;
+        let Some(slot0) = self.0.get(l0) else {
+            return 0;
+        };
+        let mid_ptr = slot0.load(std::sync::atomic::Ordering::Acquire);
+        if mid_ptr.is_null() {
+            return 0;
+        }
+        // SAFETY: non-null and permanently allocated.
+        let mid = unsafe { &*mid_ptr };
+        let l1 = (page >> Self::L1_SHIFT) & (Self::L1_LEN - 1);
+        let leaf_ptr = mid[l1].load(std::sync::atomic::Ordering::Acquire);
+        if leaf_ptr.is_null() {
+            return 0;
+        }
+        // SAFETY: non-null and permanently allocated.
+        let leaf = unsafe { &*leaf_ptr };
+        leaf[page & (Self::L2_LEN - 1)].load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Tests: page `page`'s epoch as never noted, as a write the epoch path
+    /// does not see would leave it.
+    #[cfg(test)]
+    fn clear_for_test(&self, page: usize) {
+        let l0 = page >> Self::L0_SHIFT;
+        let Some(slot0) = self.0.get(l0) else {
+            return;
+        };
+        let mid_ptr = slot0.load(std::sync::atomic::Ordering::Acquire);
+        if mid_ptr.is_null() {
+            return;
+        }
+        // SAFETY: non-null and permanently allocated.
+        let mid = unsafe { &*mid_ptr };
+        let l1 = (page >> Self::L1_SHIFT) & (Self::L1_LEN - 1);
+        let leaf_ptr = mid[l1].load(std::sync::atomic::Ordering::Acquire);
+        if leaf_ptr.is_null() {
+            return;
+        }
+        // SAFETY: non-null and permanently allocated.
+        let leaf = unsafe { &*leaf_ptr };
+        leaf[page & (Self::L2_LEN - 1)].store(0, std::sync::atomic::Ordering::Release);
+    }
 }
 
 static WRITTEN_EPOCHS: PageEpochs = PageEpochs::new();
+
+/// The pages the epoch table covers (its L0/L1/L2 shape): a range past it
+/// is not answerable and counts as not clean.
+pub(crate) const EPOCH_MAX_PAGES: usize = PageEpochs::MAX_PAGES;
+
+/// The asking number the table's pages stand at, for a snapshot's
+/// provenance. A version number, not a synchronization barrier: the
+/// ordering that makes a snapshot sound is the `Release` store in
+/// [`PageEpochs::set`] and the `Acquire` loads that read the epochs.
+pub(crate) fn asking_now() -> u64 {
+    ASKED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Page `page`'s epoch as the epoch table holds it (0: never noted).
+pub(crate) fn epoch_now(page: usize) -> u64 {
+    WRITTEN_EPOCHS.epoch(page)
+}
+
+/// Tests: leaves page `page`'s epoch as never noted, as a write the epoch
+/// path does not see would leave it.
+#[cfg(test)]
+pub(crate) fn clear_epoch_for_test(page: usize) {
+    WRITTEN_EPOCHS.clear_for_test(page)
+}
+
+/// What [`PageEpochs::all_within`] says of `[first, last)`: whether every
+/// page of it stands at or before `taken` (one entry per covered page),
+/// floored by `ranged`. Reads the table; never writes it.
+pub(crate) fn epochs_all_within(
+    first: usize,
+    last: usize,
+    taken: &[std::sync::atomic::AtomicU64],
+    ranged: u64,
+) -> bool {
+    WRITTEN_EPOCHS.all_within(first, last, taken, ranged)
+}
 
 /// Read by many threads at once (a submission's refreshes run on several),
 /// written only to note an answer: the kernel is asked, and view memory
@@ -1912,6 +2024,40 @@ pub(crate) enum Beside {
 #[inline]
 pub(crate) fn guards_any(at: usize, len: usize) -> bool {
     PROTECTED.any(at / BLOCK, (at.saturating_add(len) - 1) / BLOCK + 1)
+}
+
+/// Whether every block of `[first, last)` is settled: none being opened by
+/// a fault without the guards' lock, and no other view of such a block's
+/// page with its notes not settled. A range that is not settled cannot be
+/// snapshotted: writes to a block opened for writing are not noted again.
+pub(crate) fn range_settled(first: usize, last: usize) -> bool {
+    !unsettled(first, last)
+}
+
+/// Whether any block of `[first, last)` is neither guarded nor known
+/// unmapped: memory with no guard to fault on, whose writes are found only
+/// by asking the kernel. Such pages are not fully tracked.
+pub(crate) fn any_unguarded(first: usize, last: usize) -> bool {
+    let g = guards();
+    (first..last).any(|block| !g.protected.contains(block) && !g.absent.contains(block))
+}
+
+/// Tests: takes `[start, end)` under read-only guards, as the runtime's
+/// views of title memory would, so a range there is fully tracked.
+#[cfg(test)]
+pub(crate) fn test_guard(start: usize, end: usize) {
+    let mut g = guards();
+    for block in start / BLOCK..end / BLOCK {
+        g.protected.insert(block);
+        PROTECTED.set(block);
+    }
+}
+
+/// Tests: marks the block at `at` as being opened by a fault, as a write to
+/// it in mid-fault would leave it (unsettled).
+#[cfg(test)]
+pub(crate) fn test_unsettled_at(at: usize) {
+    OPENING.set(at / BLOCK);
 }
 
 /// The title's bytes for a guarded block, put in by `put` at our own view of

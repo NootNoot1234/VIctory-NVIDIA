@@ -939,6 +939,28 @@ const PAGE_WRITE_AFTER: u64 = 2;
 /// written and nothing mapped. Kept for the next texture pass
 /// ([`HostHeap::texture_slots_page_written`]), as [`remapped`] keeps its
 /// ranges; locks one mutex and calls nothing.
+/// Since the start: times the [`PAGE_WRITTEN`] range queue was cleared for
+/// overflow, its whole contents dropped.
+pub(crate) static PAGE_WRITTEN_OVERFLOWS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+/// Monotonic generation, bumped at every such clear: a slot that has not
+/// looked since the last bump cannot know whether an event of its own was
+/// dropped with the queue, and must not trust its epoch check alone.
+pub(crate) static PAGE_WRITTEN_GEN: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+/// How many times [`PAGE_WRITTEN`] was cleared for overflow since the start.
+pub(crate) fn page_written_overflows() -> u64 {
+    use std::sync::atomic::Ordering::Relaxed;
+    PAGE_WRITTEN_OVERFLOWS.load(Relaxed)
+}
+
+/// The overflow generation of [`PAGE_WRITTEN`] (bumped at every clear).
+pub(crate) fn page_written_gen() -> u64 {
+    use std::sync::atomic::Ordering::Acquire;
+    PAGE_WRITTEN_GEN.load(Acquire)
+}
+
 pub(crate) fn page_written(at: usize, len: usize) {
     // The hooked view heap's slots there changed with no hooked write.
     crate::heap_hooks::changed(at, len);
@@ -959,6 +981,13 @@ pub(crate) fn page_written(at: usize, len: usize) {
     }
     if ranges.len() >= MOST {
         PAGE_WRITES[1].fetch_add(ranges.len() as u64, Relaxed);
+        // The whole queue goes: every pending write range is dropped, and a
+        // slot whose event was in it has no queue event left to mark it. The
+        // generation tells the shadow pass that it cannot trust its epoch
+        // check alone for slots that have not looked since (the full
+        // recovery is a later stage; nothing here changes what is queued).
+        PAGE_WRITTEN_OVERFLOWS.fetch_add(1, Relaxed);
+        PAGE_WRITTEN_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
         ranges.clear();
     }
     ranges.push((start, end));
@@ -3547,6 +3576,10 @@ impl HostHeap {
         if slots.is_empty() {
             return 0;
         }
+        // A remap changes what these slots' pages are: their epoch coverage
+        // is stale until re-registered at their next look (diagnostic only;
+        // what the queue does with them is untouched).
+        crate::epoch_shadow::mark_invalidated(&slots);
         let mut gone = self.gone_slots.lock().unwrap_or_else(|e| e.into_inner());
         let mut textures = self.queue(super::queue_site::MADE_DUE);
         for &slot in &slots {
