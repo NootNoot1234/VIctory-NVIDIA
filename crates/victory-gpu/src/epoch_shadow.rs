@@ -890,7 +890,7 @@ mod tests {
             assert_eq!(class, ShadowClass::Agreement, "slot {slot}");
         }
         // A write to the last page of the range: both slots see it dirty.
-        watch::owner_wrote(at as usize + PAGE, PAGE as usize);
+        watch::owner_wrote(at as usize + PAGE as usize, PAGE as usize);
         for slot in [10, 11] {
             let obs = observe_begin(slot, at, 2 * PAGE, 1, 3).expect("observed");
             let class = observe_end(obs, 0x1234, 0x1234, 3);
