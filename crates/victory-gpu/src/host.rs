@@ -1950,9 +1950,18 @@ pub(crate) static PRELUDES_ALIVE: std::sync::atomic::AtomicU64 = std::sync::atom
 /// submitted is left open for the title's next reset ([`HostList::leave_open`];
 /// `VICTORY_FRESH_OPEN=0`: closed at once and reset again, as before). What
 /// runs on the card is the same: those lists are empty either way.
+///
+/// Default off: a list left open keeps its allocator, its command list and
+/// its scratch until the title resets it, and the title's resets do not
+/// find the lists this way (a diagnostic run showed ~200 new lists a frame
+/// left open, none reset, ~19.5 GB of private memory held over a four-minute
+/// run on a 32 GB box, with the committed count climbing to ~29 GB and FPS
+/// falling as the memory pressure grew). Closed at once, the list's
+/// allocator is freed with it and the memory holds steady. `VICTORY_FRESH_OPEN=1`
+/// leaves them open, as the switch did before.
 fn fresh_open() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_FRESH_OPEN").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_FRESH_OPEN").is_some_and(|v| v == "1"))
 }
 
 /// Since the last frame line: host lists left open ([`fresh_open`]), the
