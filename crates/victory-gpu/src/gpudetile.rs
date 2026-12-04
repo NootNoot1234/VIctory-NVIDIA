@@ -32,16 +32,20 @@ use std::sync::OnceLock;
 use victory_formats::texture::Layout;
 use windows::Win32::Graphics::Direct3D12::*;
 
-/// `VICTORY_GPU_DETILE`: 0 (unset) off; 1 on; `alt` twenty seconds with,
+/// `VICTORY_GPU_DETILE`: 0 off; 1 (unset) on; `alt` twenty seconds with,
 /// twenty without, in turn, each change said in the log. Asked when a
 /// texture's staging is made: a texture keeps the way it was made with.
+/// The default is on: detiling on the card takes the work off the CPU
+/// (the rig is CPU-bound, the card has headroom), and a texture that cannot
+/// get a detile shader falls back to the PC.
 pub(crate) fn on() -> bool {
     /// 0 off, 1 on, 2 in turn.
     static MODE: OnceLock<u8> = OnceLock::new();
     match *MODE.get_or_init(|| match std::env::var("VICTORY_GPU_DETILE").as_deref() {
+        Ok("0") => 0,
         Ok("1") => 1,
         Ok("alt") => 2,
-        _ => 0,
+        _ => 1,
     }) {
         0 => false,
         1 => true,

@@ -540,9 +540,9 @@ pub(crate) fn batches() -> u8 {
     static ON: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
     *ON.get_or_init(|| match std::env::var("VICTORY_INDIRECT_BATCH").as_deref() {
         Ok("0") => 0,
+        Ok("1") => 1,
         Ok("2") => 2,
-        Ok("3") => 3,
-        _ => 1,
+        _ => 3,
     })
 }
 
@@ -1247,7 +1247,7 @@ const PAINTED: u8 = u8::MAX;
 
 /// How many frames apart a texture picked by index is looked at once a look
 /// found it changed with nothing to tell of it (`VICTORY_PAINTED_EVERY=<frames>`;
-/// 0 or unset: as before, by [`RECHECK_FRAMES`], and no more after the last).
+/// 0: as before, by [`RECHECK_FRAMES`], and no more after the last; unset: 4).
 ///
 /// Such a texture is one the title paints through another view of its pages
 /// (all of 191 in a run on an RTX 3080 Ti had blocks shown elsewhere): six
@@ -1256,9 +1256,19 @@ const PAINTED: u8 = u8::MAX;
 /// was shown as it was up to 40 frames before (three seconds at 12 frames a
 /// second), and after the fifth look found it as it was, until its slot was
 /// written again. A look reads 48 KiB.
+///
+/// Default 4, not 0: the escalating [`RECHECK_FRAMES`] schedule stops after
+/// its fifth look, so a texture the title keeps painting through another
+/// view was shown stale for up to 40 frames (three seconds at 12 frames a
+/// second) and then never looked at again until its slot was written — the
+/// ghosting a look found changed with nothing to tell of it. At four frames
+/// apart a painted texture is looked at again well before the title's next
+/// paint lands (13 to 53 frames after the upload in the run above), and only
+/// a look that finds it changed pays for the upload again; the 48 KiB look
+/// and the [`PAINTED_AT_MOST`] cap keep the cost bounded.
 fn painted_every() -> u64 {
     static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *EVERY.get_or_init(|| std::env::var("VICTORY_PAINTED_EVERY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0).min(120))
+    *EVERY.get_or_init(|| std::env::var("VICTORY_PAINTED_EVERY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(4).min(120))
 }
 
 /// The memory (start addresses) of textures a look found painted, with
@@ -4203,7 +4213,14 @@ impl State {
                     };
                     tells.rechecks.push(claim);
                 }
+                // Diagnostic shadow: the same memory looked at through the
+                // page epochs alongside the fingerprint (observational; the
+                // verdict below is still the fingerprint's alone).
+                let shadow = crate::epoch_shadow::observe_begin(index, at, len, write, frame);
                 let looked = timed(0, || crate::texture::fingerprint(at, len));
+                if let Some(obs) = shadow {
+                    crate::epoch_shadow::observe_end(obs, looked, print, frame);
+                }
                 if looked == print {
                     HEAP_TEXTURES_RECHECKED[0].fetch_add(1, Ordering::Relaxed);
                     outcome(slot_outcome::UNCHANGED);
@@ -4608,9 +4625,14 @@ impl State {
             // streamed texture of the heap held a staging buffer of its full
             // size for good.)
             outcome(if ahead.is_some() { slot_outcome::AHEAD } else { slot_outcome::LISTED });
+            let staged_memory = if again.is_none() && heap_recheck() { crate::texture::staged_memory(resource) } else { None };
+            // Diagnostic shadow: the version snapshot of what this upload
+            // copies (observational; validated at the slot's next look).
+            if let Some((slot_at, slot_len)) = staged_memory {
+                crate::epoch_shadow::capture_baseline(index, slot_at, slot_len, write, frame);
+            }
             let staged_fingerprint = rest(2, || {
-                let memory = if again.is_none() && heap_recheck() { crate::texture::staged_memory(resource) } else { None };
-                memory.map(|(at, len)| (at, len, crate::texture::fingerprint(at, len)))
+                staged_memory.map(|(at, len)| (at, len, crate::texture::fingerprint(at, len)))
             });
             rest(6, || crate::texture::unstage(resource));
             SPENT.fetch_add(bytes, Ordering::Relaxed);
@@ -4645,6 +4667,7 @@ impl State {
         if frame_pass && texspk_pass_ms().is_some() {
             PASS_FRAME_NANOS.fetch_add(took, Ordering::Relaxed);
         }
+        crate::epoch_shadow::report(frame);
         served
     }
 

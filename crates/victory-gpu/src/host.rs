@@ -1950,9 +1950,18 @@ pub(crate) static PRELUDES_ALIVE: std::sync::atomic::AtomicU64 = std::sync::atom
 /// submitted is left open for the title's next reset ([`HostList::leave_open`];
 /// `VICTORY_FRESH_OPEN=0`: closed at once and reset again, as before). What
 /// runs on the card is the same: those lists are empty either way.
+///
+/// Default off: a list left open keeps its allocator, its command list and
+/// its scratch until the title resets it, and the title's resets do not
+/// find the lists this way (a diagnostic run showed ~200 new lists a frame
+/// left open, none reset, ~19.5 GB of private memory held over a four-minute
+/// run on a 32 GB box, with the committed count climbing to ~29 GB and FPS
+/// falling as the memory pressure grew). Closed at once, the list's
+/// allocator is freed with it and the memory holds steady. `VICTORY_FRESH_OPEN=1`
+/// leaves them open, as the switch did before.
 fn fresh_open() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_FRESH_OPEN").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_FRESH_OPEN").is_some_and(|v| v == "1"))
 }
 
 /// Since the last frame line: host lists left open ([`fresh_open`]), the
@@ -8668,10 +8677,10 @@ impl Host {
         // One submission at a time from preparation to copy-back: snapshots
         // and the ranges shaders write are per host copy, not per submission.
         let mut stage = crate::timeline::span("submit: the submission lock");
-        let mut timing = (late && submission_timing()).then(|| SubmissionTiming::new(called, runs.len(), parts.len() + 1));
+        let mut submission_timing_state = (late && submission_timing()).then(|| SubmissionTiming::new(called, runs.len(), parts.len() + 1));
         let mut next = |name| {
             stage.next(name);
-            if let Some(timing) = &mut timing {
+            if let Some(timing) = &mut submission_timing_state {
                 timing.next(name);
             }
         };
@@ -12522,7 +12531,6 @@ impl Batch {
         if ahead {
             crate::watch::ahead_snapshot_into(&mut self.ahead_snap);
         }
-        let ahead_snap = &self.ahead_snap;
         FLUSHES[3].fetch_add(spans.len() as u64, Ordering::Relaxed);
         // (The textures one to a thread; the copies as `VICTORY_WIDE_CHUNK` says.)
         crate::shadow::wide_each_scoped(spans.len() + due.len(), 1, &|lo, hi| {

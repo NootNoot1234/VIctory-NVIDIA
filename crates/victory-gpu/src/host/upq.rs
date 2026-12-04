@@ -5,7 +5,10 @@
 use super::*;
 use std::sync::atomic::AtomicU64;
 
-/// The switch is a size gate, in MiB. Unset or `0` keeps every upload on the
+/// The switch is a size gate, in MiB. Unset now sends uploads of at least
+/// 8 MiB through the copy queue (the rig's big copies, ~25-30 ms of the
+/// preparing stage, are what the queue hides: COPY -> VRAM -> DIRECT overlaps
+/// the copy with the DIRECT queue's work); `0` keeps every upload on the
 /// original path; `1` sends every non-empty upload through the copy queue (the
 /// behaviour of the first version); `N` above one only sends uploads of at least
 /// `N` MiB, so small handoffs keep their original position and the queue is only
@@ -13,13 +16,16 @@ use std::sync::atomic::AtomicU64;
 fn threshold() -> Option<u64> {
     static THRESHOLD: OnceLock<Option<u64>> = OnceLock::new();
     *THRESHOLD.get_or_init(|| {
-        let asked = std::env::var("VICTORY_UPLOAD_QUEUE").ok()?;
-        match asked.trim().parse::<u64>().ok()? {
-            0 => None,
-            1 => Some(0),
-            // A MiB count too large to represent is a mistake in the setting, not a threshold: it
-            // takes the same path as an unreadable one rather than wrapping into a small gate.
-            mebibytes => mebibytes.checked_mul(1 << 20),
+        let asked = std::env::var("VICTORY_UPLOAD_QUEUE").ok();
+        match asked {
+            Some(asked) => match asked.trim().parse::<u64>().ok()? {
+                0 => None,
+                1 => Some(0),
+                // A MiB count too large to represent is a mistake in the setting, not a threshold: it
+                // takes the same path as an unreadable one rather than wrapping into a small gate.
+                mebibytes => mebibytes.checked_mul(1 << 20),
+            },
+            None => Some(8 << 20),
         }
     })
 }

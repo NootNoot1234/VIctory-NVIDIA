@@ -831,6 +831,17 @@ pub(crate) fn host_written_like(address: u64, desc: &[u32; 14]) -> Option<This> 
 /// texture their levels are taken from at their first use ([`seed_pending`]).
 static SEEDS: Mutex<Option<HashMap<usize, usize>>> = Mutex::new(None);
 
+/// A host-written texture at `address` whose levels a view would take, but
+/// whose block format differs from the view's: the format gate in
+/// [`host_written_block_like`] rejected it. Each rejection of this kind is a
+/// view that will be filled from title memory instead of the host copy, with
+/// no format conversion between the two. Diagnostics only: nothing
+/// functional reads this counter; it exists so a run with
+/// `VICTORY_SHADOW_UNHANDLED=1` can show whether a mismatch of this shape is
+/// actually reached at runtime, before any change that would need a real
+/// format-aware conversion pass.
+static FORMAT_GATE_REJECTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// A title texture the host copied into at `address` whose levels a view
 /// with description words `desc` can take: the same width, height and
 /// layers, the same bytes per element or block, no fewer levels.
@@ -838,13 +849,30 @@ pub(crate) fn host_written_block_like(address: u64, desc: &[u32; 14]) -> Option<
     let map = HOST_WRITTEN_AT.lock().unwrap_or_else(|e| e.into_inner());
     let &(_, width, height, layers_levels, format, resource) = map.get(&address)?;
     let block = |f: u32| crate::resource::element(crate::resource::pc_format(f));
-    (desc[5] == 0
+    // The dimension and layer-level checks pass but the block formats
+    // differ: the view cannot take the host copy's levels. Count it.
+    let geometry = desc[5] == 0
         && (desc[4], desc[6]) == (width, height)
         && desc[7] & 0xFFFF == layers_levels & 0xFFFF
         && (1..=layers_levels >> 16).contains(&(desc[7] >> 16))
-        && block(desc[8]).is_some()
-        && block(desc[8]) == block(format))
-    .then_some(resource as This)
+        && block(desc[8]).is_some();
+    if geometry && block(desc[8]) != block(format) {
+        let n = FORMAT_GATE_REJECTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *ON.get_or_init(|| std::env::var_os("VICTORY_SHADOW_UNHANDLED").is_some_and(|v| v == "1"))
+            && n.is_power_of_two()
+        {
+            tracing::warn!(
+                view_format = desc[8],
+                host_format = format,
+                view_block = ?block(desc[8]),
+                host_block = ?block(format),
+                n,
+                "a placed-texture view of another block format: the host copy's levels are not taken (VICTORY_SHADOW_UNHANDLED=1: counted)"
+            );
+        }
+    }
+    (geometry && block(desc[8]) == block(format)).then_some(resource as This)
 }
 
 /// View resource `view` takes its levels from `source` at its first use, and
